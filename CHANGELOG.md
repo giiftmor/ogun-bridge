@@ -11,14 +11,13 @@
 - 2026-06-29: Add bulk actions (checkboxes, select-all, bulk delete, bulk override role) to Users table in AppRoleDetail.jsx
 
 ### Changed
-- 2026-11-22: Add `[skip deploy]` (or `[skip-deploy]`) commit-message sentinel to skip the GitHub Actions host deploy; frontend unit tests now run in both CI workflows
 - 2026-06-29: Improve logger console transport to show metadata (error details now visible in console output)
 - 2026-06-29: Restructure `syncUsersForApp()` to use explicit find-then-act pattern — always query existing user by OIDC sub before acting, skip users with failed resolveRole
 
 ### Fixed
-- 2026-11-22: Fix SSO-declared super admins not seeing app admin controls (Edit, Rotate & send API Key, Schema) on `/roles/:slug` — the gate checked only the legacy `role` field, while OIDC sessions carry the RBAC role in `roleDefinition.name`
 - 2026-11-22: Fix red CI backend suite (164/164 tests now pass) — stale test mocks and an unconsumed async handler were masking regressions in RBAC routes, authorizer role resolution, and Authentik sync; the missing-token error now names the real `AUTHENTIK_TOKEN` env var
 - 2026-11-22: Fix backend silently entering god-mode after a transient Authentik failure at boot — critical service verification is now retried 3 times, limited mode self-recovers every 60s and reports HTTP 503 instead of 200, shutdown is hardened against stuck Socket.IO connections, and stray unhandled rejections no longer stop the server
+- 2026-11-19: Fix Authentik OIDC showing "offline" at startup — the backend resolved `auth.spectres.co.za` to 0 IPv4 and 48 IPv6 addresses (47 `fe80::` link-local), so `/api/v3/core/users/` failed with `AggregateError [EINVAL]`. Pinned backend/frontend DNS to `1.1.1.1` (service-level) for IPv4-only resolution; Authentik API now returns 200.
 - 2026-07-05: Fix SSHA hash encoding bug in `ldapClient.js` and `syncService.js` — `salt.toString('binary')` caused bytes > 127 to expand to multi-byte UTF-8, making LDAP password verification always fail 0x31; replaced with `Buffer.concat([Buffer.from(password), salt])` to preserve raw bytes
 - 2026-07-05: Fix audit log at `password.js:198` — `ldap` field now reflects `verifyPassword()` result instead of being hardcoded to `'success'`
 - 2026-07-05: Create migration script `backend/scripts/migrate-ldap-hashes.js` that re-sets all existing broken LDAP hashes with corrected SSHA computation; ran against tammymhlahlo — verification now passes
