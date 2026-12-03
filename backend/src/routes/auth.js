@@ -429,8 +429,24 @@ authRouter.post('/generate-temp-password', requireRole('admin', 'password_manage
     if (error instanceof AppError) {
       return res.status(error.status).json({ error: error.message, code: error.code, status: error.status })
     }
-    logger.error('Generate temp password error', { error: error.message })
-    res.status(500).json({ error: 'Failed to generate temporary password', code: 'INTERNAL_ERROR', status: 500 })
+    const cause = error.code === 'DEPENDENCY_FAILURE' ? 'LDAP connection failed' :
+                  error.message.includes('DN') ? 'LDAP DN lookup error' :
+                  error.message.includes('hash') ? 'LDAP password hash mismatch' :
+                  error.message.includes('verify') ? 'LDAP password verification failed' :
+                  error.message.includes('timeout') ? 'LDAP connection timeout' :
+                  error.message.includes('authentication') ? 'LDAP bind authentication failed' :
+                  error.message.includes('not found') ? 'LDAP DN not found' : 'Unexpected LDAP error';
+    logger.error('Generate temp password failed', {
+      username,
+      cause: error.code === 'DEPENDENCY_FAILURE' ? cause : 'Authentik error',
+      error: error.message,
+      code: error.code,
+    })
+    res.status(500).json({
+      error: `Failed to generate temporary password${error.code === 'DEPENDENCY_FAILURE' ? `: ${cause}` : ''}`,
+      code: error.code || 'INTERNAL_ERROR',
+      status: 500,
+    })
   }
 })
 

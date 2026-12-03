@@ -171,8 +171,25 @@ inviteRouter.post('/send/:username', requireRole('admin', 'password_manager'), a
     if (error instanceof AppError) {
       return res.status(error.status).json({ error: error.message, code: error.code, status: error.status })
     }
-    logger.error('Error sending password invite:', error)
-    res.status(500).json({ error: 'Failed to send password invite', code: 'INTERNAL_ERROR', status: 500 })
+    const cause = error.code === 'DEPENDENCY_FAILURE' ? 'LDAP connection failed' :
+                  error.message.includes('DN') ? 'LDAP DN lookup error' :
+                  error.message.includes('hash') ? 'LDAP password hash mismatch' :
+                  error.message.includes('verify') ? 'LDAP password verification failed' :
+                  error.message.includes('timeout') ? 'LDAP connection timeout' :
+                  error.message.includes('authentication') ? 'LDAP bind authentication failed' :
+                  error.message.includes('not found') ? 'LDAP DN not found' : 'Unexpected LDAP error';
+    logger.error(`Error sending password invite to ${username}:`, {
+      username,
+      email: sendTo,
+      cause: error.code === 'DEPENDENCY_FAILURE' ? cause : 'Authentik or email error',
+      error: error.message,
+      code: error.code,
+    })
+    res.status(500).json({
+      error: `Failed to send password invite to ${username}${error.code === 'DEPENDENCY_FAILURE' ? `: ${cause}` : ''}`,
+      code: error.code || 'INTERNAL_ERROR',
+      status: 500,
+    })
   }
 })
 

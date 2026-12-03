@@ -218,21 +218,34 @@ passwordRouter.post('/sync/:username', requireRole('admin', 'password_manager'),
     })
   } catch (error) {
     if (error instanceof AppError) {
+      let cause = error.code === 'DEPENDENCY_FAILURE' ? 'LDAP connection failed' :
+                    error.message.includes('DN') ? 'LDAP DN lookup error' :
+                    error.message.includes('hash') ? 'LDAP password hash mismatch' :
+                    error.message.includes('verify') ? 'LDAP password verification failed' :
+                    error.message.includes('timeout') ? 'LDAP connection timeout' :
+                    error.message.includes('authentication') ? 'LDAP bind authentication failed' :
+                    error.message.includes('not found') ? 'LDAP DN not found' : 'Unexpected LDAP error';
       addLogToCache({
         timestamp: new Date().toISOString(),
         level: 'error',
-        message: `[PASSWORD-SYNC] Error: ${error.message}`,
-        context: { error: error.message }
+        message: `[PASSWORD-SYNC] Error: ${error.message} (${cause})`,
+        context: { error: error.message, cause, username }
       })
       return res.status(error.status).json({ error: error.message, code: error.code, status: error.status })
     }
-    addLogToCache({
-      timestamp: new Date().toISOString(),
-      level: 'error',
-      message: `[PASSWORD-SYNC] Error: ${error.message}`,
-      context: { error: error.message }
+
+    const cause = error.code === 'DEPENDENCY_FAILURE' ? 'LDAP connection failed' :
+                  error.message.includes('DN') ? 'LDAP DN lookup error' :
+                  error.message.includes('hash') ? 'LDAP password hash mismatch' :
+                  error.message.includes('verify') ? 'LDAP password verification failed' :
+                  error.message.includes('timeout') ? 'LDAP connection timeout' :
+                  error.message.includes('authentication') ? 'LDAP bind authentication failed' :
+                  error.message.includes('not found') ? 'LDAP DN not found' : 'Unexpected LDAP error';
+    res.status(500).json({
+      error: `Failed to sync password for ${username}${error.code === 'DEPENDENCY_FAILURE' ? `: ${cause}` : ''}`,
+      code: error.code || 'INTERNAL_ERROR',
+      status: 500,
     })
-    res.status(500).json({ error: 'Failed to sync password', code: 'INTERNAL_ERROR', status: 500 })
   }
 })
 

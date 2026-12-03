@@ -163,9 +163,9 @@ export function PasswordManagement() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="gap-4 sm:gap-6">
       <div>
-        <h1 className="text-3xl font-bold tracking-tight">Password Management Center</h1>
+        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Password Management Center</h1>
         <p className="text-muted-foreground mt-2">
           Set and sync passwords across LDAP and Authentik (Admin)
         </p>
@@ -173,7 +173,7 @@ export function PasswordManagement() {
 
       {/* User Selection - Above Tabs */}
       <Card>
-        <CardContent className="pt-4">
+        <CardContent className="px-4 py-3 sm:px-6 sm:py-4">
           <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center">
             <div className="w-full sm:w-72">
               <label className="text-sm font-medium mb-2 block">Select User</label>
@@ -215,23 +215,21 @@ export function PasswordManagement() {
       </Card>
 
       {/* Tabs */}
-      <Tabs defaultValue="set" className="space-y-4">
-        <div className="overflow-x-auto">
-          <TabsList className="w-full min-w-[400px] grid grid-cols-3">
+      <Tabs defaultValue="set" className="gap-4 sm:space-y-4">
+        <TabsList className="w-full grid grid-cols-3">
           <TabsTrigger value="set" className="flex items-center gap-2">
-            <KeyRound className="h-4 w-4" />
-            <span className="hidden sm:inline">Set Password</span>
+            <KeyRound className="h-4 w-4 shrink-0" />
+            <span className="text-sm sm:text-base hidden md:inline">Set Password</span>
           </TabsTrigger>
           <TabsTrigger value="verify" className="flex items-center gap-2">
-            <Search className="h-4 w-4" />
-            <span className="hidden sm:inline">Verification</span>
+            <Search className="h-4 w-4 shrink-0" />
+            <span className="text-sm sm:text-base hidden md:inline">Verification</span>
           </TabsTrigger>
           <TabsTrigger value="history" className="flex items-center gap-2">
-            <Clock className="h-4 w-4" />
-            <span className="hidden sm:inline">History</span>
+            <Clock className="h-4 w-4 shrink-0" />
+            <span className="text-sm sm:text-base hidden md:inline">History</span>
           </TabsTrigger>
         </TabsList>
-        </div>
 
         {/* Tab 1: Set Password */}
         <TabsContent value="set" className="space-y-4">
