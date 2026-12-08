@@ -44,7 +44,7 @@ testRouter.post('/set-password/:username', async (req, res) => {
     // 1. Set password in LDAP
     const ldapResult = await ldapClient.setUserPassword(username, password)
     
-    if (!ldapResult) {
+    if (!ldapResult.success) {
       throw new AppError('INTERNAL_ERROR', 'Failed to set password in LDAP')
     }
     

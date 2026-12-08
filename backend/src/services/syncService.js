@@ -1,5 +1,4 @@
 import { Client, Attribute, Change } from 'ldapts'
-import crypto from 'crypto'
 import { pool } from '../lib/db.js'
 import { logger } from '../utils/logger.js'
 import { MailserverIntegration } from './mailserver.js'
@@ -10,15 +9,7 @@ import { authentikClient } from './authentikClient.js'
 import { alertService } from './alertService.js'
 import { syncUsersForApp } from './authorizer.js'
 import { notifyAppSync } from './roleWebhook.js'
-
-// SSHA password hashing for LDAP userPassword (consistent with ldapClient)
-function hashPasswordLDAP(password) {
-  const salt = crypto.randomBytes(8)
-  const hash = crypto.createHash('sha1').update(Buffer.concat([Buffer.from(password), salt])).digest()
-  const saltedHash = Buffer.concat([hash, salt])
-  const encoded = saltedHash.toString('base64')
-  return '{SSHA}' + encoded
-}
+import { hashPasswordLDAP } from '../lib/ldapPassword.js'
 
 // LDAP sanitization - remove special characters to prevent injection
 // Characters: * ( ) \ NUL , = + < > ; " # and leading/trailing whitespace

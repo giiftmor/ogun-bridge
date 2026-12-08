@@ -850,7 +850,10 @@ usersRouter.post('/import/csv', requireModule('users', 'write'), async (req, res
             mail: email || `${username}@spectres.co.za`,
           })
           if (password) {
-            await ldapClient.setUserPassword(username, password)
+            const pwResult = await ldapClient.setUserPassword(username, password)
+            if (!pwResult.success) {
+              throw new Error(pwResult.errorMessage || 'LDAP setUserPassword failed')
+            }
           }
           ldapCreated = true
         } catch (ldapErr) {

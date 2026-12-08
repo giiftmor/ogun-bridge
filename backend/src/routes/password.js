@@ -120,7 +120,7 @@ passwordRouter.post('/sync/:username', requireRole('admin', 'password_manager'),
     // 1. Set password in LDAP
     const ldapResult = await ldapClient.setUserPassword(username, password)
     
-    if (!ldapResult) {
+    if (!ldapResult.success) {
       await createAuditLog({
         action: 'password_sync_failed',
         actor: 'api',
@@ -129,9 +129,9 @@ passwordRouter.post('/sync/:username', requireRole('admin', 'password_manager'),
         changes: { target: 'ldap', success: false },
         source: 'api',
         success: false,
-        error_message: 'Failed to set password in LDAP',
+        error_message: ldapResult.errorMessage || 'Failed to set password in LDAP',
       })
-      throw new AppError('DEPENDENCY_FAILURE', 'Failed to set password in LDAP')
+      throw new AppError('DEPENDENCY_FAILURE', ldapResult.errorMessage || 'Failed to set password in LDAP')
     }
     
     addLogToCache({
@@ -293,7 +293,7 @@ passwordRouter.post('/change', async (req, res) => {
     // Set new password in LDAP
     const ldapResult = await ldapClient.setUserPassword(username, newPassword)
     
-    if (!ldapResult) {
+    if (!ldapResult.success) {
       await createAuditLog({
         action: 'password_change_failed',
         actor: username,
@@ -302,9 +302,9 @@ passwordRouter.post('/change', async (req, res) => {
         changes: { target: 'ldap', success: false },
         source: 'self_service',
         success: false,
-        error_message: 'Failed to set password in LDAP',
+        error_message: ldapResult.errorMessage || 'Failed to set password in LDAP',
       })
-      throw new AppError('DEPENDENCY_FAILURE', 'Failed to set new password in LDAP')
+      throw new AppError('DEPENDENCY_FAILURE', ldapResult.errorMessage || 'Failed to set new password in LDAP')
     }
     
     // Update in Authentik

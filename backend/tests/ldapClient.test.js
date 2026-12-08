@@ -1,13 +1,6 @@
 import crypto from 'crypto'
 import { describe, it, expect } from 'vitest'
-
-function hashPasswordLDAP(password) {
-  const salt = crypto.randomBytes(8)
-  const hash = crypto.createHash('sha1').update(password + salt.toString('binary')).digest()
-  const saltedHash = Buffer.concat([hash, salt])
-  const encoded = saltedHash.toString('base64')
-  return '{SSHA}' + encoded
-}
+import { hashPasswordLDAP, parseSSHA } from '../src/lib/ldapPassword.js'
 
 function escapeLDAPFilterValue(value) {
   if (!value) return ''
@@ -48,6 +41,33 @@ describe('hashPasswordLDAP', () => {
     const encoded = result.replace('{SSHA}', '')
     expect(() => Buffer.from(encoded, 'base64').toString('utf8')).not.toThrow()
     expect(Buffer.from(encoded, 'base64').toString('base64')).toBe(encoded)
+  })
+
+  it('round-trips: embedded hash equals SHA1(password || salt)', () => {
+    const result = hashPasswordLDAP('test123')
+    const { hash, salt } = parseSSHA(result)
+    const expected = crypto.createHash('sha1')
+      .update(Buffer.concat([Buffer.from('test123'), salt])).digest()
+    expect(hash.equals(expected)).toBe(true)
+  })
+
+  it('round-trips with a high-byte salt (0x80+)', () => {
+    const salt = Buffer.from([0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x80])
+    const result = hashPasswordLDAP('test123', salt)
+    const { hash, salt: parsedSalt } = parseSSHA(result)
+    expect(parsedSalt.equals(salt)).toBe(true)
+    const expected = crypto.createHash('sha1')
+      .update(Buffer.concat([Buffer.from('test123'), salt])).digest()
+    expect(hash.equals(expected)).toBe(true)
+  })
+
+  it('round-trips a non-ASCII password', () => {
+    const salt = Buffer.from([1, 2, 3, 4, 5, 6, 7, 8])
+    const result = hashPasswordLDAP('pässwörd', salt)
+    const { hash } = parseSSHA(result)
+    const expected = crypto.createHash('sha1')
+      .update(Buffer.concat([Buffer.from('pässwörd'), salt])).digest()
+    expect(hash.equals(expected)).toBe(true)
   })
 })
 

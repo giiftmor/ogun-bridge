@@ -404,7 +404,7 @@ authRouter.post('/generate-temp-password', requireRole('admin', 'password_manage
     }
 
     const ldapOk = await ldapClient.setUserPassword(username, tempPassword)
-    if (!ldapOk) throw new AppError('DEPENDENCY_FAILURE', 'Failed to set password in LDAP')
+    if (!ldapOk.success) throw new AppError('DEPENDENCY_FAILURE', ldapOk.errorMessage || 'Failed to set password in LDAP')
 
     const akUser = await authentikClient.getUserByUsername(username)
     if (akUser) {
@@ -554,8 +554,8 @@ authRouter.post('/reset-password', async (req, res) => {
 
     // Update LDAP password
     const ldapOk = await ldapClient.setUserPassword(username, newPassword)
-    if (!ldapOk) {
-      throw new AppError('DEPENDENCY_FAILURE', 'Failed to update LDAP password')
+    if (!ldapOk.success) {
+      throw new AppError('DEPENDENCY_FAILURE', ldapOk.errorMessage || 'Failed to update LDAP password')
     }
 
     // Update Authentik password
@@ -678,8 +678,8 @@ authRouter.post('/change-password', async (req, res) => {
 
     // Update LDAP password
     const ldapOk = await ldapClient.setUserPassword(username, newPassword)
-    if (!ldapOk) {
-      throw new AppError('DEPENDENCY_FAILURE', 'Failed to update password')
+    if (!ldapOk.success) {
+      throw new AppError('DEPENDENCY_FAILURE', ldapOk.errorMessage || 'Failed to update password')
     }
 
     // Update Authentik password
