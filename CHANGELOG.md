@@ -3,6 +3,12 @@
 ## [Unreleased]
 
 ### Added
+- 2026-12-04: Add mobile drill-down pattern to SchemaMapper.jsx — tap-to-navigate list/detail views with swipe-back, matching UserBrowser pattern
+- 2026-12-04: Add ServiceDetail.jsx component for Services drill-down with tabs and detail view
+- 2026-12-04: Add mobile drill-down pattern to UserBrowser.jsx — tap-to-navigate user cards with swipe-back gesture (MIN_SWIPE_DISTANCE = 50px)
+- 2026-12-03: Update machine name references from spectres to nexus across all documentation (AGENTS.md, PROJECT-SCOPE.md) and plan files
+- 2026-12-03: Add specific failure reason strings to three password write endpoints — generate-temp-password, invite-user, sync-password report LDAP connection, DN lookup, hash mismatch, verify, timeout, authentication, and DN not found as distinct causes
+- 2026-12-03: Add mobile UI polish to PasswordManagement.jsx — tab labels hidden on small screens (hidden md:inline), min-w-[400px] removed to prevent horizontal scroll, responsive heading/text/spacing
 - 2026-11-22: Add admin UI on /roles/:slug to rotate an app's RBAC API key, optionally email it to a developer, and copy a POST /api/authorize integration snippet
 - 2026-07-05: Add `ldapClient.createUser()` — creates LDAP entry via `client.add()` with SSHA temp password, uidNumber auto-assignment, and all required posixAccount attributes
 - 2026-06-29: Add DELETE endpoint for app_users removal (`DELETE /api/rbac/users/:appSlug/:sub`)
@@ -15,6 +21,7 @@
 - 2026-06-29: Restructure `syncUsersForApp()` to use explicit find-then-act pattern — always query existing user by OIDC sub before acting, skip users with failed resolveRole
 
 ### Fixed
+- 2026-12-08: Fix SSHA password hashing and `setUserPassword` handling across all four backend copies — tests now import the real helper instead of a buggy local copy (`salt.toString('binary')`) and assert cryptographic round-trips (high-byte salt, non-ASCII password); the hash helper is extracted to `src/lib/ldapPassword.js` and shared by `ldapClient.js` and `syncService.js`; `setUserPassword` returns `{ success, error, errorMessage }` everywhere with a DN-existence guard that detects a missing LDAP entry instead of silently succeeding; every caller now branches on `.success`, including `routes/users.js` bulk import and `scripts/migrate-ldap-hashes.js`, which previously ignored the result.
 - 2026-11-22: Fix red CI backend suite (164/164 tests now pass) — stale test mocks and an unconsumed async handler were masking regressions in RBAC routes, authorizer role resolution, and Authentik sync; the missing-token error now names the real `AUTHENTIK_TOKEN` env var
 - 2026-11-22: Fix backend silently entering god-mode after a transient Authentik failure at boot — critical service verification is now retried 3 times, limited mode self-recovers every 60s and reports HTTP 503 instead of 200, shutdown is hardened against stuck Socket.IO connections, and stray unhandled rejections no longer stop the server
 - 2026-11-19: Fix Authentik OIDC showing "offline" at startup — the backend resolved `auth.spectres.co.za` to 0 IPv4 and 48 IPv6 addresses (47 `fe80::` link-local), so `/api/v3/core/users/` failed with `AggregateError [EINVAL]`. Pinned backend/frontend DNS to `1.1.1.1` (service-level) for IPv4-only resolution; Authentik API now returns 200.
