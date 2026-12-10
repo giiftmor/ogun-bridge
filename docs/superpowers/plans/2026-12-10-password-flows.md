@@ -736,8 +736,11 @@ vi.mock('../src/services/ldapClient.js', () => ({
 const mockRevoke = vi.fn()
 const mockClearMarker = vi.fn()
 vi.mock('../src/services/passwordFlows.js', () => ({
+  // Every export auth.js imports must be present or vitest fails at link time.
   revokeSessions: mockRevoke,
   clearTempMarker: mockClearMarker,
+  selfService: vi.fn(),
+  tempPassword: vi.fn(),
 }))
 vi.mock('../src/services/auditService.js', () => ({ createAuditLog: vi.fn() }))
 
