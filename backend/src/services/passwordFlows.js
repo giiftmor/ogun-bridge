@@ -260,9 +260,23 @@ export async function invite({ username, createdBy = null }) {
   const altEmail = aUser.attributes?.alt_email || null
   const { token, expiresAt } = await issueToken({ username, kind: 'invite', createdBy })
   const services = await getServicesForUser(username)
-  const result = await sendFlowEmail({
-    to: email, username, name: aUser.name, token, altEmail, services, kind: 'invite',
-  })
+  let result
+  try {
+    result = await sendFlowEmail({
+      to: email, username, name: aUser.name, token, altEmail, services, kind: 'invite',
+    })
+  } catch (error) {
+    await pool.query('DELETE FROM password_reset_tokens WHERE token = $1', [token])
+    return {
+      success: false,
+      emailSent: false,
+      email,
+      token: null,
+      expiresAt: null,
+      messageId: null,
+      error: error.message || String(error),
+    }
+  }
 
   if (!result?.success) {
     return {
@@ -313,9 +327,14 @@ export async function forceReset({ username, createdBy = null }) {
   const altEmail = aUser.attributes?.alt_email || null
   const { token } = await issueToken({ username, kind: 'force_reset', createdBy })
   const services = await getServicesForUser(username)
-  const result = await sendFlowEmail({
-    to: email, username, name: aUser.name, token, altEmail, services, kind: 'force_reset',
-  })
+  let result
+  try {
+    result = await sendFlowEmail({
+      to: email, username, name: aUser.name, token, altEmail, services, kind: 'force_reset',
+    })
+  } catch (error) {
+    result = { success: false, error: error.message || String(error) }
+  }
 
   if (!result?.success) {
     await pool.query('DELETE FROM password_reset_tokens WHERE token = $1', [token])

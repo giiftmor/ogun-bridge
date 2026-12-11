@@ -73,6 +73,16 @@ describe('forceReset', () => {
     expect(mockSetPassword).not.toHaveBeenCalled()
   })
 
+  it('discards the token and touches no password when the send throws', async () => {
+    mockSend.mockRejectedValue(new Error('SMTP down'))
+    const r = await flows.forceReset({ username: 'thabo' })
+    expect(r).toMatchObject({ success: false, emailSent: false, locked: false })
+    expect(r.error).toMatch(/SMTP down/)
+    expect(mockQuery.mock.calls.some(([sql]) => /DELETE FROM password_reset_tokens WHERE token/.test(sql))).toBe(true)
+    expect(mockSetLdap).not.toHaveBeenCalled()
+    expect(mockSetPassword).not.toHaveBeenCalled()
+  })
+
   it('reports locked true after a successful send and lock', async () => {
     const r = await flows.forceReset({ username: 'thabo' })
     expect(r).toMatchObject({ success: true, emailSent: true, locked: true })
@@ -120,6 +130,19 @@ describe('invite', () => {
     expect(mockAudit).toHaveBeenCalledWith(expect.objectContaining({
       action: 'password_invite_sent', entity_type: 'user', entity_id: 'thabo',
     }))
+  })
+
+  it('discards the token and returns a structured failure when the send throws', async () => {
+    mockSend.mockRejectedValue(new Error('SMTP down'))
+    const r = await flows.invite({ username: 'thabo' })
+    expect(r).toMatchObject({
+      success: false, emailSent: false, token: null, expiresAt: null, messageId: null,
+    })
+    expect(r.email).toBe('thabo@spectres.co.za')
+    expect(r.error).toMatch(/SMTP down/)
+    expect(mockQuery.mock.calls.some(([sql]) => /DELETE FROM password_reset_tokens WHERE token/.test(sql))).toBe(true)
+    expect(mockEnsureProfile).not.toHaveBeenCalled()
+    expect(mockAudit).not.toHaveBeenCalled()
   })
 })
 
