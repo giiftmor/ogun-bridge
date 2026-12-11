@@ -1,6 +1,10 @@
 import crypto from 'crypto'
 import { pool } from '../lib/db.js'
 import { sendPasswordCreationEmail } from './emailService.js'
+import { ldapClient } from './ldapClient.js'
+import { authentikClient } from './authentikClient.js'
+import { deleteUserSessions } from '../middleware/auth.js'
+import { logger } from '../utils/logger.js'
 import { AppError } from '../utils/AppError.js'
 
 export const TOKEN_KINDS = ['invite', 'force_reset', 'self_service', 'temp']
@@ -34,4 +38,113 @@ export function buildLink(token) {
 
 export async function sendFlowEmail({ to, username, name = null, token, altEmail = null, services = [], kind }) {
   return sendPasswordCreationEmail(to, username, name, token, altEmail, services, { kind })
+}
+
+// Rotate the password on both backends to a caller-supplied secret.
+// LDAP runs first: a hard LDAP failure never leaves a rotated Authentik secret behind.
+// The secret itself is never returned, logged or audited.
+export async function rotatePassword(username, password) {
+  let ldapResult
+  try {
+    ldapResult = await ldapClient.setUserPassword(username, password)
+  } catch (error) {
+    return {
+      ldap: false,
+      ldapSkipped: false,
+      authentik: false,
+      error: error.message || String(error),
+    }
+  }
+
+  let ldap = false
+  let ldapSkipped = false
+  if (ldapResult?.success) {
+    ldap = true
+  } else if (ldapResult?.error === 'dn-not-found') {
+    // No LDAP entry: the user may exist only in Authentik. Not a failure.
+    ldapSkipped = true
+  } else {
+    return {
+      ldap: false,
+      ldapSkipped: false,
+      authentik: false,
+      error: ldapResult?.errorMessage || 'LDAP password rotation failed',
+    }
+  }
+
+  let authentik = false
+  let error = null
+  try {
+    const user = await authentikClient.getUserByUsername(username)
+    // A user with no Authentik pk counts as rotated: there is nothing to rotate.
+    if (!user?.pk) {
+      authentik = true
+    } else {
+      await authentikClient.setPassword(user.pk, password)
+      authentik = true
+    }
+  } catch (err) {
+    authentik = false
+    error = err.message || String(err)
+  }
+
+  return { ldap, ldapSkipped, authentik, error }
+}
+
+// Revoke every live session for a user in Authentik and in Ogun's own store.
+export async function revokeSessions(username) {
+  let authentik = 0
+  try {
+    const user = await authentikClient.getUserByUsername(username)
+    if (user?.pk) {
+      authentik = await authentikClient.revokeUserSessions(user.pk)
+    }
+  } catch (error) {
+    logger.error('Authentik session revocation failed', { username, error: error.message })
+    authentik = 0
+  }
+
+  let ogun = 0
+  try {
+    const result = await pool.query('SELECT id FROM auth_users WHERE username = $1', [username])
+    const userId = result?.rows?.[0]?.id
+    if (userId != null) {
+      ogun = (await deleteUserSessions(userId)) || 0
+    }
+  } catch (error) {
+    logger.error('Ogun session revocation failed', { username, error: error.message })
+    ogun = 0
+  }
+
+  return { authentik, ogun }
+}
+
+// Kill a user's old password: rotate both backends to a random secret, then
+// revoke every live session. The secret is discarded, never returned.
+// No rollback: a partial rotation is reported and left for the next action to heal.
+export async function lockAccount(username) {
+  const secret = crypto.randomBytes(32).toString('base64url')
+
+  const rotation = await rotatePassword(username, secret)
+  const ldapRotated = rotation.ldap || rotation.ldapSkipped
+  const locked = ldapRotated && rotation.authentik
+  let error = rotation.error || null
+
+  let sessionsRevoked = 0
+  if (locked) {
+    try {
+      const sessions = await revokeSessions(username)
+      sessionsRevoked = (sessions.authentik || 0) + (sessions.ogun || 0)
+    } catch (err) {
+      error = error || (err.message || String(err))
+    }
+  }
+
+  return {
+    locked,
+    sessionsRevoked,
+    ldapRotated,
+    authentikRotated: rotation.authentik,
+    error,
+  }
 }

@@ -94,6 +94,22 @@ export class AuthentikClient {
     })
   }
 
+  async revokeUserSessions(userPk) {
+    const data = await this.request('/api/v3/core/authenticated_sessions/?user=' + encodeURIComponent(userPk))
+    const sessions = Array.isArray(data) ? data : (data?.results || [])
+
+    let count = 0
+    for (const session of sessions) {
+      const uuid = session?.uuid
+      if (!uuid) continue
+      await this.request('/api/v3/core/authenticated_sessions/' + uuid + '/', {
+        method: 'DELETE',
+      })
+      count++
+    }
+    return count
+  }
+
   async getUserByUsername(username) {
     const users = await this.getUsers({ search: username })
     return users.find(u => u.username === username) || null
