@@ -28,7 +28,7 @@ export async function issueToken({ username, kind, ttlHours, createdBy = null })
 }
 
 export function buildLink(token) {
-  const appUrl = process.env.APP_URL || 'https://ogun.spectres.co.za'
+  const appUrl = (process.env.APP_URL || 'https://ogun.spectres.co.za').replace(/\/+$/, '')
   return appUrl + '/create-password/' + token
 }
 

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 const mockQuery = vi.fn()
 vi.mock('../src/lib/db.js', () => ({ pool: { query: mockQuery } }))
@@ -18,6 +18,10 @@ beforeEach(async () => {
   mockQuery.mockResolvedValue({ rows: [{ expires_at: new Date('2026-12-11T00:00:00Z') }], rowCount: 1 })
   mockSend.mockResolvedValue({ success: true, messageId: 'm1' })
   flows = await import('../src/services/passwordFlows.js')
+})
+
+afterEach(() => {
+  vi.unstubAllEnvs()
 })
 
 describe('issueToken', () => {
@@ -45,7 +49,12 @@ describe('issueToken', () => {
 
 describe('buildLink', () => {
   it('points at the create-password page under APP_URL', () => {
-    process.env.APP_URL = 'https://ogun.spectres.co.za'
+    vi.stubEnv('APP_URL', 'https://ogun.spectres.co.za')
+    expect(flows.buildLink('abc')).toBe('https://ogun.spectres.co.za/create-password/abc')
+  })
+
+  it('strips a trailing slash from APP_URL', () => {
+    vi.stubEnv('APP_URL', 'https://ogun.spectres.co.za/')
     expect(flows.buildLink('abc')).toBe('https://ogun.spectres.co.za/create-password/abc')
   })
 })

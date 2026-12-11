@@ -158,21 +158,25 @@ const PASSWORD_CREATION_COPY = {
     subject: 'Your Spectres account is ready',
     heading: 'Welcome to Spectres. An account has been created for you.',
     button: 'Create Your Password',
+    textCta: 'create your password',
   },
   force_reset: {
     subject: 'Set a new Spectres password',
     heading: 'Your password has been reset. Choose a new one to continue.',
     button: 'Choose a New Password',
+    textCta: 'choose a new password',
   },
   self_service: {
     subject: 'Set a new Spectres password',
     heading: 'We received a request to reset your password.',
     button: 'Choose a New Password',
+    textCta: 'choose a new password',
   },
   temp: {
     subject: 'Your temporary Spectres password',
     heading: 'A temporary password was issued for your account. Set a permanent one now.',
     button: 'Set a Permanent Password',
+    textCta: 'set a permanent password',
   },
 }
 
@@ -238,7 +242,7 @@ export async function sendPasswordCreationEmail(to, username, name, token = null
 '</html>'
 
   const textContent = 'Hi ' + (name || username) + ',\n\n' +
-    'Welcome to Spectres. An account has been created for you on our systems.\n\n' +
+    copy.heading + '\n\n' +
     'Your Account Details:\n' +
     '- Username: ' + username + '\n' +
     '- Email: ' + to + '\n\n' +
@@ -246,7 +250,7 @@ export async function sendPasswordCreationEmail(to, username, name, token = null
     '- Email: webmail.spectres.co.za\n' +
     '- Media Server: jellyfin.spectres.co.za\n' +
     '- Cloud Storage: nc.spectres.co.za\n\n' +
-    'Go to ' + createPasswordUrl + ' to create your password.\n\n' +
+    'Go to ' + createPasswordUrl + ' to ' + copy.textCta + '.\n\n' +
     'If you didn\'t request this email, please contact your system administrator.\n'
 
   try {
