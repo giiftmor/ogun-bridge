@@ -94,20 +94,40 @@ export class AuthentikClient {
     })
   }
 
+  // Page through the full listing first, collecting every uuid, then delete.
+  // Deleting while paging by offset would shift subsequent pages.
+  // Returns { revoked, failed }; individual delete failures do not throw,
+  // a listing failure does.
   async revokeUserSessions(userPk) {
-    const data = await this.request('/api/v3/core/authenticated_sessions/?user=' + encodeURIComponent(userPk))
-    const sessions = Array.isArray(data) ? data : (data?.results || [])
-
-    let count = 0
-    for (const session of sessions) {
-      const uuid = session?.uuid
-      if (!uuid) continue
-      await this.request('/api/v3/core/authenticated_sessions/' + uuid + '/', {
-        method: 'DELETE',
-      })
-      count++
+    const uuids = []
+    let nextEndpoint = '/api/v3/core/authenticated_sessions/?user=' + encodeURIComponent(userPk)
+    while (nextEndpoint) {
+      const data = await this.request(nextEndpoint)
+      if (Array.isArray(data)) {
+        for (const session of data) {
+          if (session?.uuid) uuids.push(session.uuid)
+        }
+        break
+      }
+      for (const session of data?.results || []) {
+        if (session?.uuid) uuids.push(session.uuid)
+      }
+      nextEndpoint = data?.next || null
     }
-    return count
+
+    let revoked = 0
+    let failed = 0
+    for (const uuid of uuids) {
+      try {
+        await this.request('/api/v3/core/authenticated_sessions/' + uuid + '/', {
+          method: 'DELETE',
+        })
+        revoked++
+      } catch {
+        failed++
+      }
+    }
+    return { revoked, failed }
   }
 
   async getUserByUsername(username) {

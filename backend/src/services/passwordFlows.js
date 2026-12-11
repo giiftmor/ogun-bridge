@@ -4,7 +4,6 @@ import { sendPasswordCreationEmail } from './emailService.js'
 import { ldapClient } from './ldapClient.js'
 import { authentikClient } from './authentikClient.js'
 import { deleteUserSessions } from '../middleware/auth.js'
-import { logger } from '../utils/logger.js'
 import { AppError } from '../utils/AppError.js'
 
 export const TOKEN_KINDS = ['invite', 'force_reset', 'self_service', 'temp']
@@ -92,19 +91,27 @@ export async function rotatePassword(username, password) {
 }
 
 // Revoke every live session for a user in Authentik and in Ogun's own store.
+// Counts are kept for whichever side actually succeeded; `error` is a short
+// string when either side failed, null otherwise. Both sides are always
+// attempted.
 export async function revokeSessions(username) {
   let authentik = 0
+  let ogun = 0
+  const failures = []
+
   try {
     const user = await authentikClient.getUserByUsername(username)
     if (user?.pk) {
-      authentik = await authentikClient.revokeUserSessions(user.pk)
+      const result = await authentikClient.revokeUserSessions(user.pk)
+      authentik = result?.revoked || 0
+      if ((result?.failed || 0) > 0) {
+        failures.push(result.failed + ' session(s) could not be revoked')
+      }
     }
   } catch (error) {
-    logger.error('Authentik session revocation failed', { username, error: error.message })
-    authentik = 0
+    failures.push('Authentik revocation failed: ' + (error.message || String(error)))
   }
 
-  let ogun = 0
   try {
     const result = await pool.query('SELECT id FROM auth_users WHERE username = $1', [username])
     const userId = result?.rows?.[0]?.id
@@ -112,16 +119,17 @@ export async function revokeSessions(username) {
       ogun = (await deleteUserSessions(userId)) || 0
     }
   } catch (error) {
-    logger.error('Ogun session revocation failed', { username, error: error.message })
-    ogun = 0
+    failures.push('Ogun revocation failed: ' + (error.message || String(error)))
   }
 
-  return { authentik, ogun }
+  return { authentik, ogun, error: failures.length > 0 ? failures.join('; ') : null }
 }
 
 // Kill a user's old password: rotate both backends to a random secret, then
 // revoke every live session. The secret is discarded, never returned.
 // No rollback: a partial rotation is reported and left for the next action to heal.
+// A revocation failure does not un-lock — the old password is already dead —
+// but it is reported in `error`.
 export async function lockAccount(username) {
   const secret = crypto.randomBytes(32).toString('base64url')
 
@@ -135,8 +143,9 @@ export async function lockAccount(username) {
     try {
       const sessions = await revokeSessions(username)
       sessionsRevoked = (sessions.authentik || 0) + (sessions.ogun || 0)
+      if (!error && sessions.error) error = sessions.error
     } catch (err) {
-      error = error || (err.message || String(err))
+      if (!error) error = err.message || String(err)
     }
   }
 

@@ -1,6 +1,8 @@
 import crypto from 'crypto'
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
+import { NoSuchObjectError } from 'ldapts'
 import { hashPasswordLDAP, parseSSHA } from '../src/lib/ldapPassword.js'
+import { LDAPClient } from '../src/services/ldapClient.js'
 
 function escapeLDAPFilterValue(value) {
   if (!value) return ''
@@ -116,5 +118,66 @@ describe('escapeLDAPDNValue', () => {
   it('passes through safe DNs', () => {
     expect(escapeLDAPDNValue('admin')).toBe('admin')
     expect(escapeLDAPDNValue('John Doe')).toBe('John Doe')
+  })
+})
+
+function makeClientWithSearch(searchImpl) {
+  const client = new LDAPClient()
+  client.connect = vi.fn().mockResolvedValue(undefined)
+  client.getBaseDN = vi.fn().mockResolvedValue('dc=spectres,dc=co,dc=za')
+  client.client = { search: vi.fn(searchImpl), modify: vi.fn() }
+  return client
+}
+
+describe('setUserPassword existence check', () => {
+  it('returns dn-not-found for a genuine no-such-object result', async () => {
+    const client = makeClientWithSearch(() => {
+      throw new NoSuchObjectError()
+    })
+
+    const result = await client.setUserPassword('thabo', 'pw')
+
+    expect(result).toMatchObject({ success: false, error: 'dn-not-found' })
+    expect(client.client.modify).not.toHaveBeenCalled()
+  })
+
+  it('returns dn-not-found when the message names a missing object', async () => {
+    const client = makeClientWithSearch(() => {
+      throw new Error('LDAP Result Code 32 "No Such Object": No such object')
+    })
+
+    const result = await client.setUserPassword('thabo', 'pw')
+
+    expect(result).toMatchObject({ success: false, error: 'dn-not-found' })
+  })
+
+  it('returns dn-not-found when the search succeeds with no entries', async () => {
+    const client = makeClientWithSearch(async () => ({ searchEntries: [] }))
+
+    const result = await client.setUserPassword('thabo', 'pw')
+
+    expect(result).toMatchObject({ success: false, error: 'dn-not-found' })
+    expect(client.client.modify).not.toHaveBeenCalled()
+  })
+
+  it('returns ldap-search-failed for any other search error instead of dn-not-found', async () => {
+    const client = makeClientWithSearch(() => {
+      throw new Error('Connection timeout')
+    })
+
+    const result = await client.setUserPassword('thabo', 'pw')
+
+    expect(result).toMatchObject({ success: false, error: 'ldap-search-failed' })
+    expect(result.errorMessage).toMatch(/Connection timeout/)
+    expect(client.client.modify).not.toHaveBeenCalled()
+  })
+
+  it('still writes the password when the entry exists', async () => {
+    const client = makeClientWithSearch(async () => ({ searchEntries: [{ dn: 'uid=thabo' }] }))
+
+    const result = await client.setUserPassword('thabo', 'pw')
+
+    expect(result).toMatchObject({ success: true, error: null })
+    expect(client.client.modify).toHaveBeenCalled()
   })
 })

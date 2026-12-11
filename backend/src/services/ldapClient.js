@@ -91,7 +91,10 @@ export class LDAPClient {
       const baseDN = await this.getBaseDN()
       const userDN = 'uid=' + escapeLDAPDNValue(username) + ',ou=people,' + baseDN
       
-      // Check that the DN exists before attempting to modify
+      // Check that the DN exists before attempting to modify. Only a genuine
+      // "no such object" from the directory means the entry is missing; any other
+      // search failure must not be reported as a missing entry (that would let a
+      // transient LDAP error look like "user is Authentik-only").
       let exists = false
       try {
         const { searchEntries } = await this.client.search(userDN, {
@@ -100,7 +103,20 @@ export class LDAPClient {
           attributes: ['1.1'],
         })
         exists = searchEntries.length > 0
-      } catch {
+      } catch (error) {
+        const errMsg = error?.message || String(error)
+        const isNoSuchObject =
+          error?.name === 'NoSuchObjectError' ||
+          error?.code === 32 ||
+          errMsg.includes('No such object')
+        if (!isNoSuchObject) {
+          logger.error('LDAP search failed for ' + username + ': ' + errMsg)
+          return {
+            success: false,
+            error: 'ldap-search-failed',
+            errorMessage: 'LDAP search failed for ' + username + ': ' + errMsg,
+          }
+        }
         exists = false
       }
       if (!exists) {

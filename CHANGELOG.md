@@ -4,6 +4,7 @@
 
 ### Added
 - 2026-12-11: Add real account lock primitives — `rotatePassword` rotates 389 DS then Authentik to a random secret (LDAP-first so a hard LDAP failure never leaves a rotated Authentik secret), `revokeSessions` clears Authentik authenticated sessions plus Ogun `auth_sessions`, `lockAccount` combines both under a `locked` flag, and `authentikClient.revokeUserSessions()` deletes `/api/v3/core/authenticated_sessions/` entries
+- 2026-12-04: Add mobile drill-down pattern to SchemaMapper.jsx — tap-to-navigate list/detail views with swipe-back, matching UserBrowser pattern
 - 2026-12-04: Add ServiceDetail.jsx component for Services drill-down with tabs and detail view
 - 2026-12-04: Add mobile drill-down pattern to UserBrowser.jsx — tap-to-navigate user cards with swipe-back gesture (MIN_SWIPE_DISTANCE = 50px)
 - 2026-12-03: Update machine name references from spectres to nexus across all documentation (AGENTS.md, PROJECT-SCOPE.md) and plan files

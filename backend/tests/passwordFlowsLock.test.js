@@ -36,7 +36,7 @@ beforeEach(async () => {
   mockGetUser.mockResolvedValue({ pk: 9, username: 'thabo' })
   mockSetLdap.mockResolvedValue({ success: true, error: null, errorMessage: null })
   mockSetPassword.mockResolvedValue({ success: true })
-  mockRevokeSessions.mockResolvedValue(2)
+  mockRevokeSessions.mockResolvedValue({ revoked: 2, failed: 0 })
   mockDeleteOgunSessions.mockResolvedValue(1)
   mockQuery.mockResolvedValue({ rows: [{ id: 5 }], rowCount: 1 })
   flows = await import('../src/services/passwordFlows.js')
@@ -85,5 +85,56 @@ describe('lockAccount', () => {
     mockSetLdap.mockResolvedValue({ success: false, error: 'dn-not-found', errorMessage: 'no entry' })
     const r = await flows.lockAccount('thabo')
     expect(r.locked).toBe(true)
+  })
+
+  it('stays locked but reports the revocation failure and counts only what succeeded', async () => {
+    mockRevokeSessions.mockRejectedValue(new Error('authentik down'))
+    const r = await flows.lockAccount('thabo')
+    expect(r).toMatchObject({
+      locked: true,
+      ldapRotated: true,
+      authentikRotated: true,
+      sessionsRevoked: 1,
+    })
+    expect(r.error).toMatch(/authentik down/)
+    expect(mockDeleteOgunSessions).toHaveBeenCalledWith(5)
+  })
+
+  it('counts only sessions that were actually revoked and reports partial failure', async () => {
+    mockRevokeSessions.mockResolvedValue({ revoked: 1, failed: 1 })
+    const r = await flows.lockAccount('thabo')
+    expect(r).toMatchObject({ locked: true, sessionsRevoked: 2 })
+    expect(r.error).toMatch(/could not be revoked/)
+  })
+})
+
+describe('revokeSessions', () => {
+  it('returns both counts and no error when both sides succeed', async () => {
+    const r = await flows.revokeSessions('thabo')
+    expect(r).toEqual({ authentik: 2, ogun: 1, error: null })
+    expect(mockQuery.mock.calls[0][0]).toMatch(/SELECT id FROM auth_users/)
+    expect(mockDeleteOgunSessions).toHaveBeenCalledWith(5)
+  })
+
+  it('keeps the Ogun count and reports an error when Authentik revocation fails', async () => {
+    mockRevokeSessions.mockRejectedValue(new Error('authentik down'))
+    const r = await flows.revokeSessions('thabo')
+    expect(r).toMatchObject({ authentik: 0, ogun: 1 })
+    expect(r.error).toMatch(/authentik down/)
+    expect(mockDeleteOgunSessions).toHaveBeenCalledWith(5)
+  })
+
+  it('keeps the Authentik count and reports an error when deletes partially fail', async () => {
+    mockRevokeSessions.mockResolvedValue({ revoked: 2, failed: 3 })
+    const r = await flows.revokeSessions('thabo')
+    expect(r).toMatchObject({ authentik: 2, ogun: 1 })
+    expect(r.error).toMatch(/3 session\(s\) could not be revoked/)
+  })
+
+  it('reports an error when the Ogun side fails without zeroing Authentik', async () => {
+    mockQuery.mockRejectedValue(new Error('db down'))
+    const r = await flows.revokeSessions('thabo')
+    expect(r).toMatchObject({ authentik: 2, ogun: 0 })
+    expect(r.error).toMatch(/db down/)
   })
 })
