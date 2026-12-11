@@ -36,7 +36,8 @@ vi.mock('../src/services/config.js', () => ({
   SERVICE_AUTHENTIK: 'authentik',
 }))
 vi.mock('../src/services/jwtVerifier.js', () => ({ verifyIdToken: vi.fn() }))
-vi.mock('../src/services/auditService.js', () => ({ createAuditLog: vi.fn(), getAuditLogs: vi.fn() }))
+const mockAudit = vi.fn()
+vi.mock('../src/services/auditService.js', () => ({ createAuditLog: mockAudit, getAuditLogs: vi.fn() }))
 
 function handlerFor(router, path) {
   const route = router.stack.find((r) => r.route?.path === path && r.route.methods.post)
@@ -48,6 +49,7 @@ beforeEach(() => {
   mockQuery.mockReset()
   mockRevoke.mockReset()
   mockClearMarker.mockReset()
+  mockAudit.mockReset()
   mockQuery.mockResolvedValueOnce({
     rows: [{ id: 1, username: 'thabo', expires_at: new Date(Date.now() + 3600_000), used: false, kind: 'temp' }],
   })
@@ -60,4 +62,13 @@ it('signs the user out everywhere and clears the temp marker after a set', async
   await handlerFor(authRouter, '/reset-password')({ body: { token: 't', newPassword: 'Str0ng!pass' } }, res, () => {})
   expect(mockRevoke).toHaveBeenCalledWith('thabo')
   expect(mockClearMarker).toHaveBeenCalledWith('thabo')
+  expect(mockAudit).toHaveBeenCalledWith(expect.objectContaining({
+    action: 'password_reset',
+    changes: expect.objectContaining({ kind: 'temp' }),
+  }))
+  expect(mockAudit.mock.calls[0][0].changes.kind).toBe('temp')
+  expect(mockRevoke.mock.invocationCallOrder[0])
+    .toBeLessThan(mockClearMarker.mock.invocationCallOrder[0])
+  expect(mockClearMarker.mock.invocationCallOrder[0])
+    .toBeLessThan(mockAudit.mock.invocationCallOrder[0])
 })

@@ -26,6 +26,7 @@ describe('clearTempMarker', () => {
     mockGetUser.mockResolvedValue({ pk: 9, username: 'thabo', attributes: { ogun_temp_password_set_at: 'x', dn: 'uid=thabo' } })
     const ok = await clearTempMarker('thabo')
     expect(ok).toBe(true)
+    expect(mockUpdateUser.mock.calls[0][0]).toBe(9)
     const attrs = mockUpdateUser.mock.calls[0][1].attributes
     expect(attrs).not.toHaveProperty('ogun_temp_password_set_at')
     expect(attrs.dn).toBe('uid=thabo')
@@ -33,6 +34,18 @@ describe('clearTempMarker', () => {
 
   it('returns false instead of throwing when Authentik is unreachable', async () => {
     mockGetUser.mockRejectedValue(new Error('down'))
+    await expect(clearTempMarker('thabo')).resolves.toBe(false)
+  })
+
+  it('returns false and does not patch when the Authentik user is absent', async () => {
+    mockGetUser.mockResolvedValue(null)
+    await expect(clearTempMarker('ghost')).resolves.toBe(false)
+    expect(mockUpdateUser).not.toHaveBeenCalled()
+  })
+
+  it('returns false instead of throwing when the updateUser patch rejects', async () => {
+    mockGetUser.mockResolvedValue({ pk: 9, username: 'thabo', attributes: { ogun_temp_password_set_at: 'x' } })
+    mockUpdateUser.mockRejectedValue(new Error('patch down'))
     await expect(clearTempMarker('thabo')).resolves.toBe(false)
   })
 })
