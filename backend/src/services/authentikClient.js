@@ -69,10 +69,13 @@ export class AuthentikClient {
     return data.results || []
   }
 
-  // Follow `next` until exhausted and return one flat array of every user.
+  // Authentik paginates by page number: `pagination.next` is the next page
+  // number (0 = no next page); there is no top-level `next` URI. Fall back
+  // to an absolute DRF-style `next` URI when present. Returns every user.
   async getAllUsers() {
     const allResults = []
-    let nextEndpoint = '/api/v3/core/users/?page_size=200'
+    let page = 1
+    let nextEndpoint = `/api/v3/core/users/?page_size=200&page=${page}`
 
     while (nextEndpoint) {
       const data = await this.request(nextEndpoint)
@@ -81,7 +84,15 @@ export class AuthentikClient {
         break
       }
       if (data.results) allResults.push(...data.results)
-      nextEndpoint = data.next || null
+      const p = data.pagination
+      if (p && typeof p.next === 'number' && p.next > page) {
+        page = p.next
+        nextEndpoint = `/api/v3/core/users/?page_size=200&page=${page}`
+      } else if (typeof data.next === 'string' && data.next) {
+        nextEndpoint = data.next.replace(/^https?:\/\/[^/]+/, '') // older DRF-style absolute URI
+      } else {
+        nextEndpoint = null
+      }
     }
 
     return allResults

@@ -44,13 +44,17 @@ vi.mock('../src/services/emailService.js', () => ({
   sendPasswordResetEmail: vi.fn(),
   sendBulkPasswordEmails: vi.fn(),
 }))
+const mockWarn = vi.fn()
+vi.mock('../src/utils/logger.js', () => ({
+  logger: { info: vi.fn(), warn: mockWarn, error: vi.fn(), debug: vi.fn() },
+}))
 
 let flows
 let validatePassword
 beforeEach(async () => {
   vi.resetModules()
   ;[mockQuery, mockGetUser, mockGetUsers, mockUpdateUser, mockSetLdap,
-    mockGetGroups, mockSetPassword, mockAudit, mockSend].forEach((m) => m.mockReset())
+    mockGetGroups, mockSetPassword, mockAudit, mockSend, mockWarn].forEach((m) => m.mockReset())
   mockQuery.mockResolvedValue({ rows: [{ id: 5 }], rowCount: 1 })
   mockSetLdap.mockResolvedValue({ success: true, error: null, errorMessage: null })
   mockGetGroups.mockResolvedValue([])
@@ -130,6 +134,36 @@ describe('tempPassword', () => {
     expect(mockQuery.mock.calls.some(([sql]) => /DELETE FROM password_reset_tokens WHERE token/.test(sql))).toBe(false)
     expect(mockAudit).not.toHaveBeenCalled()
   })
+
+  it('still succeeds when stamping the marker throws after rotation', async () => {
+    mockUpdateUser.mockRejectedValue(new Error('stamp boom'))
+    const r = await flows.tempPassword({ username: 'thabo' })
+
+    expect(r.success).toBe(true)
+    expect(r.emailSent).toBe(true)
+    expect(r.error).toBeNull()
+    expect(validatePassword(r.password).valid).toBe(true)
+    expect(mockWarn).toHaveBeenCalledWith(
+      expect.stringMatching(/stamp/i),
+      expect.objectContaining({ username: 'thabo', error: expect.stringMatching(/stamp boom/) }),
+    )
+    expect(JSON.stringify(mockWarn.mock.calls)).not.toContain(r.password)
+  })
+
+  it('still succeeds when the audit log throws after rotation', async () => {
+    mockAudit.mockRejectedValue(new Error('audit boom'))
+    const r = await flows.tempPassword({ username: 'thabo' })
+
+    expect(r.success).toBe(true)
+    expect(r.emailSent).toBe(true)
+    expect(r.error).toBeNull()
+    expect(validatePassword(r.password).valid).toBe(true)
+    expect(mockWarn).toHaveBeenCalledWith(
+      expect.stringMatching(/audit/i),
+      expect.objectContaining({ username: 'thabo', error: expect.stringMatching(/audit boom/) }),
+    )
+    expect(JSON.stringify(mockWarn.mock.calls)).not.toContain(r.password)
+  })
 })
 
 describe('sweepExpiredTempPasswords', () => {
@@ -161,6 +195,10 @@ describe('sweepExpiredTempPasswords', () => {
 
     expect(r.rotated).toBe(0)
     expect(mockSetLdap).not.toHaveBeenCalled()
+    expect(mockWarn).toHaveBeenCalledWith(
+      'Skipping temp-password retirement: no deliverable email',
+      expect.objectContaining({ username: 'stale' }),
+    )
   })
 
   it('continues past a user whose rotation fails', async () => {
@@ -178,5 +216,91 @@ describe('sweepExpiredTempPasswords', () => {
 
     expect(r.rotated).toBe(1)
     expect(mockSetLdap).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('startTempPasswordSweep', () => {
+  it('runs immediately, unrefs the timer, and survives a rejecting sweep on tick', async () => {
+    vi.useFakeTimers()
+    let timer
+    try {
+      mockGetUsers.mockRejectedValue(new Error('listing down'))
+      const fakeSetInterval = globalThis.setInterval
+      let unrefSpy
+      vi.spyOn(globalThis, 'setInterval').mockImplementation((fn, ms, ...args) => {
+        const t = fakeSetInterval(fn, ms, ...args)
+        unrefSpy = vi.fn()
+        t.unref = unrefSpy
+        return t
+      })
+
+      timer = flows.startTempPasswordSweep()
+
+      // Immediate first run: the sweep reaches getAllUsers without any tick.
+      expect(mockGetUsers).toHaveBeenCalledTimes(1)
+      expect(unrefSpy).toHaveBeenCalledTimes(1)
+      expect(timer).toBeDefined()
+
+      // Flush the rejected immediate run; it must be absorbed, not thrown.
+      for (let i = 0; i < 5; i++) await Promise.resolve()
+
+      // A 6-hour tick fires a second (also rejecting) sweep without throwing.
+      vi.advanceTimersByTime(6 * 3600 * 1000)
+      expect(mockGetUsers).toHaveBeenCalledTimes(2)
+      for (let i = 0; i < 5; i++) await Promise.resolve()
+    } finally {
+      if (timer) clearInterval(timer)
+      vi.restoreAllMocks()
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe('authentikClient.getAllUsers', () => {
+  async function loadRealClient() {
+    const actual = await vi.importActual('../src/services/authentikClient.js')
+    return new actual.AuthentikClient()
+  }
+
+  it('follows numeric page-number pagination across pages', async () => {
+    const client = await loadRealClient()
+    const request = vi.spyOn(client, 'request').mockImplementation(async (endpoint) => {
+      if (endpoint.includes('page=2')) {
+        return {
+          pagination: { next: 0, previous: 1, count: 3, current: 2, total_pages: 2, start_index: 3, end_index: 3 },
+          results: [{ username: 'c' }],
+        }
+      }
+      return {
+        pagination: { next: 2, previous: 0, count: 3, current: 1, total_pages: 2, start_index: 1, end_index: 2 },
+        results: [{ username: 'a' }, { username: 'b' }],
+      }
+    })
+
+    const users = await client.getAllUsers()
+
+    expect(users.map((u) => u.username)).toEqual(['a', 'b', 'c'])
+    expect(request).toHaveBeenCalledTimes(2)
+    expect(request.mock.calls[0][0]).toContain('page=1')
+    expect(request.mock.calls[1][0]).toContain('page=2')
+  })
+
+  it('falls back to an absolute DRF next URI, stripped to a base-relative path', async () => {
+    const client = await loadRealClient()
+    const request = vi.spyOn(client, 'request').mockImplementation(async (endpoint) => {
+      if (endpoint.includes('page=2')) {
+        return { results: [{ username: 'b' }], next: null }
+      }
+      return {
+        results: [{ username: 'a' }],
+        next: 'https://auth.example.invalid/api/v3/core/users/?page=2',
+      }
+    })
+
+    const users = await client.getAllUsers()
+
+    expect(users.map((u) => u.username)).toEqual(['a', 'b'])
+    expect(request).toHaveBeenCalledTimes(2)
+    expect(request.mock.calls[1][0]).toBe('/api/v3/core/users/?page=2')
   })
 })

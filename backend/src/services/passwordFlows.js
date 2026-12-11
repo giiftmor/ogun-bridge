@@ -325,17 +325,31 @@ export async function tempPassword({ username, createdBy = null }) {
     return { success: false, password: null, emailSent: true, email, error }
   }
 
-  await stampTempPasswordMarker(aUser)
+  // Post-rotation bookkeeping must never fail the flow: the credential has
+  // already changed and the link is mailed. Warn and still succeed.
+  try {
+    await stampTempPasswordMarker(aUser)
+  } catch (error) {
+    logger.warn('Failed to stamp temp password marker after rotation', {
+      username, error: error.message || String(error),
+    })
+  }
 
-  await createAuditLog({
-    action: 'password_temp_generated',
-    actor: createdBy || 'api',
-    entity_type: 'user',
-    entity_id: username,
-    changes: { email, altEmail },
-    source: 'api',
-    success: true,
-  })
+  try {
+    await createAuditLog({
+      action: 'password_temp_generated',
+      actor: createdBy || 'api',
+      entity_type: 'user',
+      entity_id: username,
+      changes: { email, altEmail },
+      source: 'api',
+      success: true,
+    })
+  } catch (error) {
+    logger.warn('Failed to audit temp password generation', {
+      username, error: error.message || String(error),
+    })
+  }
 
   return { success: true, password, emailSent: true, email, error: null }
 }
@@ -348,7 +362,10 @@ export async function rotateToRandomAndSendLink(username) {
   let email
   try {
     ;({ aUser, email } = await resolveRecipient(username))
-  } catch {
+  } catch (error) {
+    logger.warn('Skipping temp-password retirement: no deliverable email', {
+      username, error: error.message || String(error),
+    })
     return { rotated: false, emailSent: false }
   }
   const altEmail = aUser.attributes?.alt_email || null
@@ -378,7 +395,14 @@ export async function rotateToRandomAndSendLink(username) {
     return { rotated: false, emailSent: true }
   }
 
-  await stampTempPasswordMarker(aUser)
+  // Post-rotation bookkeeping must never fail the flow (see tempPassword).
+  try {
+    await stampTempPasswordMarker(aUser)
+  } catch (error) {
+    logger.warn('Failed to stamp temp password marker after rotation', {
+      username, error: error.message || String(error),
+    })
+  }
   return { rotated: true, emailSent: true }
 }
 
