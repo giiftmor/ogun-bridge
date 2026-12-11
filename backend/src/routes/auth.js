@@ -10,7 +10,7 @@ import { ldapClient } from '../services/ldapClient.js'
 import { authentikClient } from '../services/authentikClient.js'
 import { validatePassword } from './password.js'
 import { verifyIdToken } from '../services/jwtVerifier.js'
-import { tempPassword, selfService } from '../services/passwordFlows.js'
+import { tempPassword, selfService, revokeSessions, clearTempMarker } from '../services/passwordFlows.js'
 import { createAuditLog } from '../services/auditService.js'
 import { AppError } from '../utils/AppError.js'
 
@@ -508,7 +508,7 @@ authRouter.post('/reset-password', async (req, res) => {
     }
 
     const tokenResult = await pool.query(
-      `SELECT id, username, expires_at, used
+      `SELECT id, username, expires_at, used, kind
        FROM password_reset_tokens
        WHERE token = $1`,
       [token]
@@ -558,12 +558,15 @@ authRouter.post('/reset-password', async (req, res) => {
       [hashed, username]
     )
 
+    await revokeSessions(username)
+    await clearTempMarker(username)
+
     await createAuditLog({
       action: 'password_reset',
       actor: username,
       entity_type: 'user',
       entity_id: username,
-      changes: { method: 'token_reset' },
+      changes: { method: 'token_reset', kind: row.kind },
       source: 'api',
       success: true,
     })
@@ -637,6 +640,8 @@ authRouter.post('/change-password', async (req, res) => {
     } catch (authErr) {
       logger.warn('Authentik password update failed during change:', authErr.message)
     }
+
+    await clearTempMarker(username)
 
     // Update local password hash
     const bcrypt = await import('bcryptjs')

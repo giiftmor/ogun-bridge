@@ -8,6 +8,7 @@ import { createAuditLog, getAuditLogs } from '../services/auditService.js'
 import { ensureUserProfile, updateUserProfile, getUserProfile } from '../services/userProfileService.js'
 import { AppError } from '../utils/AppError.js'
 import { authenticate, requireRole, protectPasswordOperation } from '../middleware/auth.js'
+import { clearTempMarker } from '../services/passwordFlows.js'
 
 export const passwordRouter = express.Router()
 
@@ -189,6 +190,8 @@ passwordRouter.post('/sync/:username', requireRole('admin', 'password_manager'),
       }
     }
     
+    await clearTempMarker(username)
+
     // Create audit log entry
     await createAuditLog({
       action: 'password_synced',
@@ -320,6 +323,8 @@ passwordRouter.post('/change', async (req, res) => {
       }
     }
     
+    await clearTempMarker(username)
+
     await createAuditLog({
       action: 'password_changed',
       actor: username,

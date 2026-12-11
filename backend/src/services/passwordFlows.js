@@ -287,6 +287,25 @@ async function stampTempPasswordMarker(aUser) {
   })
 }
 
+// Remove the temp-password marker after a real password is set, so the
+// 72-hour sweep does not rotate the user's new password out from under them.
+// Never throws: a failed cleanup must never fail a password change.
+export async function clearTempMarker(username) {
+  try {
+    const aUser = await authentikClient.getUserByUsername(username)
+    if (!aUser) return false
+    const attributes = { ...(aUser.attributes || {}) }
+    delete attributes.ogun_temp_password_set_at
+    await authentikClient.updateUser(aUser.pk, { attributes })
+    return true
+  } catch (error) {
+    logger.warn('Failed to clear temp password marker', {
+      username, error: error?.message || String(error),
+    })
+    return false
+  }
+}
+
 // Break-glass: the link email goes out before the password is touched, so a
 // failed send never leaves the user with an unusable password and no link.
 // A rotation failure after a successful send still leaves the user the link,
