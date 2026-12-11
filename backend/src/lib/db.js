@@ -470,6 +470,8 @@ CREATE TABLE IF NOT EXISTS password_reset_tokens (
 ALTER TABLE password_reset_tokens ADD COLUMN IF NOT EXISTS used_at TIMESTAMP;
 ALTER TABLE user_profiles ADD COLUMN IF NOT EXISTS email_invite_sent BOOLEAN DEFAULT false;
 ALTER TABLE user_profiles ADD COLUMN IF NOT EXISTS email_invite_sent_at TIMESTAMP;
+ALTER TABLE password_reset_tokens ADD COLUMN IF NOT EXISTS kind VARCHAR(32) DEFAULT 'invite';
+ALTER TABLE password_reset_tokens ADD COLUMN IF NOT EXISTS created_by VARCHAR(255);
 
 CREATE INDEX IF NOT EXISTS idx_password_reset_tokens_token ON password_reset_tokens(token);
 CREATE INDEX IF NOT EXISTS idx_password_reset_tokens_expires ON password_reset_tokens(expires_at);

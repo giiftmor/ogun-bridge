@@ -152,7 +152,33 @@ export async function sendApiKeyEmail({ to, appName, slug, rawKey, actor }) {
   }
 }
 
-export async function sendPasswordCreationEmail(to, username, name, token = null, altEmail = null, services = []) {
+// Copy variants for the create-password email, selected by the token kind
+const PASSWORD_CREATION_COPY = {
+  invite: {
+    subject: 'Your Spectres account is ready',
+    heading: 'Welcome to Spectres. An account has been created for you.',
+    button: 'Create Your Password',
+  },
+  force_reset: {
+    subject: 'Set a new Spectres password',
+    heading: 'Your password has been reset. Choose a new one to continue.',
+    button: 'Choose a New Password',
+  },
+  self_service: {
+    subject: 'Set a new Spectres password',
+    heading: 'We received a request to reset your password.',
+    button: 'Choose a New Password',
+  },
+  temp: {
+    subject: 'Your temporary Spectres password',
+    heading: 'A temporary password was issued for your account. Set a permanent one now.',
+    button: 'Set a Permanent Password',
+  },
+}
+
+export async function sendPasswordCreationEmail(to, username, name, token = null, altEmail = null, services = [], options = {}) {
+  const copy = PASSWORD_CREATION_COPY[options.kind || 'invite'] || PASSWORD_CREATION_COPY.invite
+
   const config = await getMailConfig()
   const transporter = await createTransporterFromConfig(config)
   
@@ -179,14 +205,14 @@ export async function sendPasswordCreationEmail(to, username, name, token = null
   '<meta charset="utf-8">' +
   '<meta name="viewport" content="width=device-width, initial-scale=1.0">' +
 '</head>' +
-'<body style="font-family: -apple-system, BlinkMacSystemFont, \'Segoe UI\', Roboto, Helvetica, Arial, sans-serif; line-height: 1.6; color: #1a1a1a; max-width: 600px; margin: 0 auto; padding: 20px; background: #f5f5f5;">' +
+'<body style="font-family: \'Inter\', -apple-system, BlinkMacSystemFont, \'Segoe UI\', Roboto, Helvetica, Arial, sans-serif; line-height: 1.6; color: #1a1a1a; max-width: 600px; margin: 0 auto; padding: 20px; background: #f5f5f5;">' +
   '<div style="background: #1a1a1a; padding: 25px 30px; border-radius: 10px 10px 0 0; text-align: center;">' +
     '<img src="' + logoUrl + '" alt="Spectres" style="height: 50px; display: block; margin: 0 auto;">' +
   '</div>' +
   '<div style="background: #ffffff; padding: 30px; border-radius: 0 0 10px 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">' +
     '<p>Hi ' + escapeHtml(name || username) + ',</p>' +
-    '<p>Welcome to Spectres. An account has been created for you on our systems.</p>' +
-    '<div style="background: #f8f8f8; padding: 20px; border-radius: 8px; margin: 20px 0; border-left: 3px solid #667eea;">' +
+    '<p>' + escapeHtml(copy.heading) + '</p>' +
+    '<div style="background: #f8f8f8; padding: 20px; border-radius: 8px; margin: 20px 0; border-left: 3px solid #C3125C;">' +
       '<p style="margin: 0 0 10px 0;"><strong>Your Account Details:</strong></p>' +
       '<p style="margin: 5px 0;"><strong>Username:</strong> ' + escapeHtml(username) + '</p>' +
       '<p style="margin: 5px 0;"><strong>Email:</strong> ' + escapeHtml(to) + '</p>' +
@@ -194,7 +220,7 @@ export async function sendPasswordCreationEmail(to, username, name, token = null
     '<p style="margin-bottom: 10px;"><strong>Services you will have access to:</strong></p>' +
     serviceCardsHtml +
     '<div style="text-align: center; margin: 30px 0;">' +
-      '<a href="' + createPasswordUrl + '" style="background: #1a1a1a; color: #ffffff; padding: 12px 30px; text-decoration: none; border-radius: 4px; font-weight: bold; display: inline-block;">Create Your Password</a>' +
+      '<a href="' + createPasswordUrl + '" style="background: #C3125C; color: #ffffff; padding: 12px 30px; text-decoration: none; border-radius: 4px; font-weight: bold; display: inline-block;">' + escapeHtml(copy.button) + '</a>' +
     '</div>' +
     '<p style="font-size: 14px; color: #666;">' +
       'If the button doesn\'t work, copy and paste this link into your browser:<br>' +
@@ -227,7 +253,7 @@ export async function sendPasswordCreationEmail(to, username, name, token = null
     const info = await transporter.sendMail({
       from: '"' + fromName + '" <' + fromAddress + '>',
       to: to,
-      subject: 'Welcome to Spectres',
+      subject: copy.subject,
       text: textContent,
       html: htmlContent,
     })
