@@ -5,6 +5,9 @@ import { ldapClient } from './ldapClient.js'
 import { authentikClient } from './authentikClient.js'
 import { deleteUserSessions } from '../middleware/auth.js'
 import { AppError } from '../utils/AppError.js'
+import { createAuditLog } from './auditService.js'
+import { ensureUserProfile, updateUserProfile } from './userProfileService.js'
+import { logger } from '../utils/logger.js'
 
 export const TOKEN_KINDS = ['invite', 'force_reset', 'self_service', 'temp']
 export const DEFAULT_TTL_HOURS = { invite: 168, force_reset: 24, self_service: 24, temp: 24 }
@@ -37,6 +40,60 @@ export function buildLink(token) {
 
 export async function sendFlowEmail({ to, username, name = null, token, altEmail = null, services = [], kind }) {
   return sendPasswordCreationEmail(to, username, name, token, altEmail, services, { kind })
+}
+
+function getAccessMethod(serviceType) {
+  const methods = {
+    web: 'Login with your Ogun Bridge credentials',
+    vpn: 'WireGuard config from administrator',
+    api: 'API credentials from administrator',
+    database: 'Database credentials from administrator',
+  }
+  return methods[serviceType] || 'Contact administrator for access'
+}
+
+// Services a user can reach, derived from their Authentik groups.
+// Copied from routes/invite.js getUserServicesFromAuthentik; the route copy
+// is deleted when the routes are rewired. Never throws: [] on any failure.
+export async function getServicesForUser(username) {
+  try {
+    const aUser = await authentikClient.getUserByUsername(username)
+    if (!aUser) {
+      logger.info('User not found in Authentik', { username })
+      return []
+    }
+
+    const allGroups = await authentikClient.getGroups()
+    const userGroups = allGroups.filter(g =>
+      g.users && aUser.pk && g.users.includes(aUser.pk)
+    ).map(g => g.name)
+
+    if (userGroups.length === 0) {
+      logger.info('No groups found for user in Authentik', { username })
+      return []
+    }
+
+    const servicesResult = await pool.query(
+      `SELECT service_name, service_url, service_type, description, icon
+       FROM group_services
+       WHERE group_name = ANY($1) AND is_active = true AND is_public = true
+       ORDER BY service_name`,
+      [userGroups]
+    )
+
+    return servicesResult.rows.map(row => ({
+      id: row.service_name.toLowerCase().replace(/\s+/g, '-'),
+      name: row.service_name,
+      url: row.service_url,
+      type: row.service_type,
+      description: row.description,
+      icon: row.icon || 'default',
+      accessMethod: getAccessMethod(row.service_type),
+    }))
+  } catch (error) {
+    logger.error('Error fetching user services from Authentik:', { error: error.message, username })
+    return []
+  }
 }
 
 // Rotate the password on both backends to a caller-supplied secret.
@@ -155,5 +212,213 @@ export async function lockAccount(username) {
     ldapRotated,
     authentikRotated: rotation.authentik,
     error,
+  }
+}
+
+// --- Identity helpers ---
+
+// The Authentik user and the address a flow email should go to:
+// attributes.alt_email when present, otherwise the primary email.
+export async function resolveRecipient(username) {
+  const aUser = await authentikClient.getUserByUsername(username)
+  if (!aUser) {
+    throw new AppError('NOT_FOUND', 'User not found in Authentik')
+  }
+  const email = aUser.attributes?.alt_email || aUser.email || null
+  if (!email) {
+    throw new AppError('VALIDATION_ERROR', 'User has no email address')
+  }
+  return { aUser, email }
+}
+
+// False only when a local row exists carrying the invite placeholder hash.
+// A missing row and the OIDC sentinel '*' both count as usable: declaring
+// an account passwordless when it is not would leave a live credential behind.
+export async function hasUsablePassword(username) {
+  const result = await pool.query(
+    'SELECT password_hash FROM auth_users WHERE username = $1',
+    [username]
+  )
+  const row = result?.rows?.[0]
+  if (!row) return true
+  return row.password_hash !== PLACEHOLDER_HASH
+}
+
+export async function ensureLocalUser(username, email) {
+  await pool.query(
+    'INSERT INTO auth_users (username, password_hash, email, role, active) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (username) DO NOTHING',
+    [username, PLACEHOLDER_HASH, email, 'viewer', true]
+  )
+  const result = await pool.query('SELECT id FROM auth_users WHERE username = $1', [username])
+  return result?.rows?.[0]?.id ?? null
+}
+
+// --- Flows ---
+
+export async function invite({ username, createdBy = null }) {
+  const { aUser, email } = await resolveRecipient(username)
+  const altEmail = aUser.attributes?.alt_email || null
+  const { token, expiresAt } = await issueToken({ username, kind: 'invite', createdBy })
+  const services = await getServicesForUser(username)
+  const result = await sendFlowEmail({
+    to: email, username, name: aUser.name, token, altEmail, services, kind: 'invite',
+  })
+
+  if (!result?.success) {
+    return {
+      success: false,
+      emailSent: false,
+      email,
+      token,
+      expiresAt,
+      messageId: result?.messageId,
+      error: result?.error || 'Failed to send invite email',
+    }
+  }
+
+  await ensureLocalUser(username, email)
+  await ensureUserProfile(username, altEmail)
+  await updateUserProfile(username, {
+    email_invite_sent: true,
+    email_invite_sent_at: new Date(),
+  })
+
+  await createAuditLog({
+    action: 'password_invite_sent',
+    actor: createdBy || 'api',
+    entity_type: 'user',
+    entity_id: username,
+    changes: { email, altEmail },
+    source: 'api',
+    success: true,
+  })
+
+  return {
+    success: true,
+    emailSent: true,
+    email,
+    token,
+    expiresAt,
+    messageId: result.messageId,
+    error: null,
+  }
+}
+
+// Ordering is the point: the reset email must be deliverable before the old
+// password is killed. When the send fails the token is discarded and no
+// password is touched. When it succeeds, a usable old password is locked
+// out; a placeholder-only account (never had a password) is left alone.
+export async function forceReset({ username, createdBy = null }) {
+  const { aUser, email } = await resolveRecipient(username)
+  const altEmail = aUser.attributes?.alt_email || null
+  const { token } = await issueToken({ username, kind: 'force_reset', createdBy })
+  const services = await getServicesForUser(username)
+  const result = await sendFlowEmail({
+    to: email, username, name: aUser.name, token, altEmail, services, kind: 'force_reset',
+  })
+
+  if (!result?.success) {
+    await pool.query('DELETE FROM password_reset_tokens WHERE token = $1', [token])
+    return {
+      success: false,
+      emailSent: false,
+      locked: false,
+      error: result?.error || 'Failed to send reset email',
+    }
+  }
+
+  let locked = false
+  let sessionsRevoked = 0
+  let error = null
+  if (await hasUsablePassword(username)) {
+    const lockResult = await lockAccount(username)
+    locked = !!lockResult.locked
+    sessionsRevoked = lockResult.sessionsRevoked || 0
+    error = lockResult.error || null
+  }
+
+  await createAuditLog({
+    action: 'password_force_reset',
+    actor: createdBy || 'api',
+    entity_type: 'user',
+    entity_id: username,
+    changes: { email, locked, sessionsRevoked },
+    source: 'api',
+    success: true,
+  })
+
+  return {
+    success: true,
+    emailSent: true,
+    locked,
+    sessionsRevoked,
+    email,
+    error,
+  }
+}
+
+// Self-service reset request. Must never reveal whether the account exists:
+// every path resolves { success: true, emailSent } and a miss sends nothing.
+export async function selfService({ usernameOrEmail }) {
+  try {
+    let username = null
+    let localEmail = null
+    let aUser = null
+
+    const byUsername = await pool.query(
+      'SELECT id, username, email FROM auth_users WHERE username = $1',
+      [usernameOrEmail]
+    )
+    if (byUsername.rows.length > 0) {
+      username = byUsername.rows[0].username || usernameOrEmail
+      localEmail = byUsername.rows[0].email || null
+    } else {
+      const byEmail = await pool.query(
+        'SELECT id, username, email FROM auth_users WHERE email = $1',
+        [usernameOrEmail]
+      )
+      if (byEmail.rows.length > 0) {
+        username = byEmail.rows[0].username || null
+        localEmail = byEmail.rows[0].email || usernameOrEmail
+      }
+    }
+
+    if (!username) {
+      aUser = await authentikClient.getUserByUsername(usernameOrEmail)
+      if (aUser) username = aUser.username || usernameOrEmail
+    }
+
+    if (!username) {
+      return { success: true, emailSent: false }
+    }
+
+    let email = null
+    let altEmail = null
+    if (aUser) {
+      altEmail = aUser.attributes?.alt_email || null
+      email = altEmail || aUser.email || localEmail || null
+    } else {
+      try {
+        const resolved = await resolveRecipient(username)
+        aUser = resolved.aUser
+        email = resolved.email
+        altEmail = aUser.attributes?.alt_email || null
+      } catch {
+        email = localEmail
+      }
+    }
+
+    if (!email) {
+      return { success: true, emailSent: false }
+    }
+
+    const { token } = await issueToken({ username, kind: 'self_service' })
+    const services = await getServicesForUser(username)
+    const result = await sendFlowEmail({
+      to: email, username, name: aUser?.name || null, token, altEmail, services, kind: 'self_service',
+    })
+    return { success: true, emailSent: !!result?.success }
+  } catch {
+    return { success: true, emailSent: false }
   }
 }

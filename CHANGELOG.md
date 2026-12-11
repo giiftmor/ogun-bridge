@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- 2026-12-11: Add password flow orchestration in `passwordFlows.js` — `invite` (token + email, local user/profile/audit on success), `forceReset` (email first; on send failure the token is discarded and no password is touched, on success a usable old password is locked via the Task 2 primitives while placeholder-only accounts are left alone), privacy-preserving `selfService` (always `{success:true}`, sends nothing on a miss), plus `getServicesForUser` copied from the invite route with its full service shape, `resolveRecipient`, `hasUsablePassword`, and `ensureLocalUser`; routes are not rewired yet (Task 5)
 - 2026-12-11: Add real account lock primitives — `rotatePassword` rotates 389 DS then Authentik to a random secret (LDAP-first so a hard LDAP failure never leaves a rotated Authentik secret), `revokeSessions` clears Authentik authenticated sessions plus Ogun `auth_sessions`, `lockAccount` combines both under a `locked` flag, and `authentikClient.revokeUserSessions()` deletes `/api/v3/core/authenticated_sessions/` entries
 - 2026-12-04: Add mobile drill-down pattern to SchemaMapper.jsx — tap-to-navigate list/detail views with swipe-back, matching UserBrowser pattern
 - 2026-12-04: Add ServiceDetail.jsx component for Services drill-down with tabs and detail view
