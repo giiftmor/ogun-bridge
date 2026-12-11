@@ -125,6 +125,21 @@ describe('POST /invite/force-reset/:username', () => {
     expect(body(res)).toMatchObject({ success: true, locked: false })
     expect(body(res).message).toBe('Password reset email sent to a@b.c Account not locked — LDAP boom')
   })
+
+  it('returns 200 without claiming a lock when emailSent, not locked, and no lock error', async () => {
+    mockForceReset.mockResolvedValue({ success: true, emailSent: true, locked: false, sessionsRevoked: 0, email: 'a@b.c', error: null })
+    const res = makeRes()
+    await handlerFor(inviteRouter, '/force-reset/:username')(
+      vendorReq({ params: { username: 'thabo' } }), res, () => {},
+    )
+    // Handler responds via res.json (implicit 200); no error status may be set.
+    expect(res.status).not.toHaveBeenCalledWith(502)
+    expect(res.status.mock.calls.every(([code]) => code < 400)).toBe(true)
+    const b = body(res)
+    expect(b).toMatchObject({ success: true, locked: false, sessionsRevoked: 0, email: 'a@b.c' })
+    expect(b.message).toContain('Account not locked')
+    expect(b.message).not.toContain('Account locked.')
+  })
 })
 
 describe('POST /invite/send/:username', () => {
@@ -153,6 +168,23 @@ describe('POST /invite/send/:username', () => {
     )
     expect(res.status).toHaveBeenCalledWith(502)
     expect(body(res)).toMatchObject({ success: false, email: 'a@b.c', error: 'SMTP down' })
+  })
+})
+
+describe('POST /invite/send-bulk', () => {
+  it('does not abort the batch when one invite fails to send', async () => {
+    mockInvite
+      .mockResolvedValueOnce({ success: true, emailSent: true, email: 'a@b.c' })
+      .mockResolvedValueOnce({ success: false, emailSent: false, error: 'SMTP down' })
+    const res = makeRes()
+    await handlerFor(inviteRouter, '/send-bulk')(
+      vendorReq({ body: { usernames: ['thabo', 'lerato'] } }), res, () => {},
+    )
+    const b = body(res)
+    expect(b).toMatchObject({ total: 2, successful: 1, failed: 1 })
+    expect(b.results.map((r) => r.username)).toEqual(['thabo', 'lerato'])
+    expect(b.results[0]).toMatchObject({ username: 'thabo', success: true, email: 'a@b.c' })
+    expect(b.results[1]).toMatchObject({ username: 'lerato', success: false, error: 'SMTP down' })
   })
 })
 

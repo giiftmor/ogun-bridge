@@ -20,6 +20,7 @@
 - 2026-06-29: Add bulk actions (checkboxes, select-all, bulk delete, bulk override role) to Users table in AppRoleDetail.jsx
 
 ### Changed
+- 2026-12-11: Delegate invite, force-reset, temp-password, and self-service routes to the passwordFlows pipeline; force reset now reports lock status and self-service responses no longer reveal account existence
 - 2026-06-29: Improve logger console transport to show metadata (error details now visible in console output)
 - 2026-06-29: Restructure `syncUsersForApp()` to use explicit find-then-act pattern — always query existing user by OIDC sub before acting, skip users with failed resolveRole
 
