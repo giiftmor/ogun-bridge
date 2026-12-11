@@ -69,6 +69,24 @@ export class AuthentikClient {
     return data.results || []
   }
 
+  // Follow `next` until exhausted and return one flat array of every user.
+  async getAllUsers() {
+    const allResults = []
+    let nextEndpoint = '/api/v3/core/users/?page_size=200'
+
+    while (nextEndpoint) {
+      const data = await this.request(nextEndpoint)
+      if (Array.isArray(data)) {
+        allResults.push(...data)
+        break
+      }
+      if (data.results) allResults.push(...data.results)
+      nextEndpoint = data.next || null
+    }
+
+    return allResults
+  }
+
   async getUser(userId) {
     return this.request('/api/v3/core/users/' + userId + '/')
   }

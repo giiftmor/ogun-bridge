@@ -253,6 +253,171 @@ export async function ensureLocalUser(username, email) {
   return result?.rows?.[0]?.id ?? null
 }
 
+// --- Temporary passwords ---
+
+const TEMP_ADJECTIVES = [
+  'swift', 'brave', 'bright', 'calm', 'eager', 'gentle', 'happy', 'rapid',
+  'sunny', 'vivid', 'bold', 'keen', 'lucid', 'merry', 'noble', 'prime',
+  'proud', 'quick', 'silent', 'steady', 'sturdy', 'tender', 'wise', 'young',
+]
+const TEMP_NOUNS = [
+  'river', 'stone', 'ember', 'falcon', 'cloud', 'forest', 'harbor', 'island',
+  'juniper', 'kettle', 'lantern', 'meadow', 'mosaic', 'nutmeg', 'ocean', 'pebble',
+  'quartz', 'raven', 'saddle', 'summit', 'timber', 'tundra', 'velvet', 'zephyr',
+]
+
+function capitalise(word) {
+  return word.charAt(0).toUpperCase() + word.slice(1)
+}
+
+// Readable-aloud break-glass password, e.g. Swift-River-4821!
+// Always satisfies the password policy: >= 10 chars, upper, lower, number, '!'.
+export function generateTempPassword() {
+  const adj = TEMP_ADJECTIVES[crypto.randomInt(TEMP_ADJECTIVES.length)]
+  const noun = TEMP_NOUNS[crypto.randomInt(TEMP_NOUNS.length)]
+  return `${capitalise(adj)}-${capitalise(noun)}-${crypto.randomInt(1000, 10000)}!`
+}
+
+async function stampTempPasswordMarker(aUser) {
+  await authentikClient.updateUser(aUser.pk, {
+    attributes: {
+      ...(aUser.attributes || {}),
+      ogun_temp_password_set_at: new Date().toISOString(),
+    },
+  })
+}
+
+// Break-glass: the link email goes out before the password is touched, so a
+// failed send never leaves the user with an unusable password and no link.
+// A rotation failure after a successful send still leaves the user the link,
+// and the plaintext is withheld from the caller in that case.
+export async function tempPassword({ username, createdBy = null }) {
+  const { aUser, email } = await resolveRecipient(username)
+  const altEmail = aUser.attributes?.alt_email || null
+  const password = generateTempPassword()
+  const { token } = await issueToken({ username, kind: 'temp', createdBy })
+  const services = await getServicesForUser(username)
+  let result
+  try {
+    result = await sendFlowEmail({
+      to: email, username, name: aUser.name, token, altEmail, services, kind: 'temp',
+    })
+  } catch (error) {
+    result = { success: false, error: error.message || String(error) }
+  }
+
+  if (!result?.success) {
+    await pool.query('DELETE FROM password_reset_tokens WHERE token = $1', [token])
+    return {
+      success: false,
+      password: null,
+      emailSent: false,
+      email,
+      error: result?.error || 'Failed to send temp password email',
+    }
+  }
+
+  const rotation = await rotatePassword(username, password)
+  const ldapOk = rotation.ldap || rotation.ldapSkipped
+  if (!ldapOk || !rotation.authentik) {
+    const error = rotation.error || 'Failed to rotate password'
+    logger.error('Temp password rotation failed after email sent', { username, error })
+    return { success: false, password: null, emailSent: true, email, error }
+  }
+
+  await stampTempPasswordMarker(aUser)
+
+  await createAuditLog({
+    action: 'password_temp_generated',
+    actor: createdBy || 'api',
+    entity_type: 'user',
+    entity_id: username,
+    changes: { email, altEmail },
+    source: 'api',
+    success: true,
+  })
+
+  return { success: true, password, emailSent: true, email, error: null }
+}
+
+// Used by the sweep: send the link first, then rotate to a random secret
+// nobody knows. Never rotates when there is no deliverable email — the user
+// would be locked out with nobody able to tell them the new password.
+export async function rotateToRandomAndSendLink(username) {
+  let aUser
+  let email
+  try {
+    ;({ aUser, email } = await resolveRecipient(username))
+  } catch {
+    return { rotated: false, emailSent: false }
+  }
+  const altEmail = aUser.attributes?.alt_email || null
+  const { token } = await issueToken({ username, kind: 'temp' })
+  const services = await getServicesForUser(username)
+  let result
+  try {
+    result = await sendFlowEmail({
+      to: email, username, name: aUser.name, token, altEmail, services, kind: 'temp',
+    })
+  } catch (error) {
+    result = { success: false, error: error.message || String(error) }
+  }
+
+  if (!result?.success) {
+    await pool.query('DELETE FROM password_reset_tokens WHERE token = $1', [token])
+    return { rotated: false, emailSent: false }
+  }
+
+  const secret = crypto.randomBytes(32).toString('base64url')
+  const rotation = await rotatePassword(username, secret)
+  const ldapOk = rotation.ldap || rotation.ldapSkipped
+  if (!ldapOk || !rotation.authentik) {
+    logger.error('Temp password rotation failed after email sent', {
+      username, error: rotation.error || 'Failed to rotate password',
+    })
+    return { rotated: false, emailSent: true }
+  }
+
+  await stampTempPasswordMarker(aUser)
+  return { rotated: true, emailSent: true }
+}
+
+// Retire temp passwords older than 72 hours. Failures are logged and the
+// sweep moves on; a rotation failure leaves the marker untouched, so the
+// next run retries.
+export async function sweepExpiredTempPasswords() {
+  const users = await authentikClient.getAllUsers()
+  const cutoff = Date.now() - 72 * 3600 * 1000
+  let rotated = 0
+  for (const user of users || []) {
+    const stampedAt = user?.attributes?.ogun_temp_password_set_at
+    if (!stampedAt) continue
+    const stampedMs = Date.parse(stampedAt)
+    if (Number.isNaN(stampedMs) || stampedMs >= cutoff) continue
+    try {
+      const r = await rotateToRandomAndSendLink(user.username)
+      if (r.rotated) rotated++
+    } catch (error) {
+      logger.error('Failed to retire expired temp password', {
+        username: user.username, error: error.message || String(error),
+      })
+    }
+  }
+  return { rotated }
+}
+
+export function startTempPasswordSweep() {
+  const run = () => {
+    sweepExpiredTempPasswords().catch((error) => {
+      logger.error('Temp password sweep failed', { error: error.message || String(error) })
+    })
+  }
+  const timer = setInterval(run, 6 * 3600 * 1000)
+  timer.unref()
+  run()
+  return timer
+}
+
 // --- Flows ---
 
 export async function invite({ username, createdBy = null }) {

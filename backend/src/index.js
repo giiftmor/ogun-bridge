@@ -263,6 +263,8 @@ function startFullServer() {
     // Start password expiration notification service (runs daily)
     const { startPasswordNotificationService } = await import('./services/passwordNotificationService.js')
     startPasswordNotificationService(24)
+    const { startTempPasswordSweep } = await import('./services/passwordFlows.js')
+    startTempPasswordSweep()
     startSchemaDiscoveryService(io)
     
     logger.info('Full server started - all services operational')
