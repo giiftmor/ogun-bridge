@@ -303,4 +303,47 @@ describe('authentikClient.getAllUsers', () => {
     expect(request).toHaveBeenCalledTimes(2)
     expect(request.mock.calls[1][0]).toBe('/api/v3/core/users/?page=2')
   })
+
+  it('terminates when the string next points at the page just requested', async () => {
+    const client = await loadRealClient()
+    let calls = 0
+    const request = vi.spyOn(client, 'request').mockImplementation(async () => {
+      calls++
+      // Safety cap so a non-terminating pager fails fast instead of hanging.
+      if (calls > 10) return { results: [], next: null }
+      return {
+        results: [{ username: 'a' }],
+        next: 'https://auth.example.invalid/api/v3/core/users/?page_size=200&page=1',
+      }
+    })
+
+    const users = await client.getAllUsers()
+
+    expect(request.mock.calls.length).toBeLessThanOrEqual(3)
+    expect(users.map((u) => u.username)).toEqual(['a'])
+  })
+
+  it('terminates when two endpoints alternate A→B→A', async () => {
+    const client = await loadRealClient()
+    let calls = 0
+    const request = vi.spyOn(client, 'request').mockImplementation(async (endpoint) => {
+      calls++
+      if (calls > 10) return { results: [], next: null }
+      if (endpoint.includes('page=2')) {
+        return {
+          results: [{ username: 'b' }],
+          next: 'https://auth.example.invalid/api/v3/core/users/?page_size=200&page=1',
+        }
+      }
+      return {
+        results: [{ username: 'a' }],
+        next: 'https://auth.example.invalid/api/v3/core/users/?page=2',
+      }
+    })
+
+    const users = await client.getAllUsers()
+
+    expect(request.mock.calls.length).toBeLessThanOrEqual(3)
+    expect(users.map((u) => u.username)).toEqual(['a', 'b'])
+  })
 })

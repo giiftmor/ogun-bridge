@@ -74,10 +74,12 @@ export class AuthentikClient {
   // to an absolute DRF-style `next` URI when present. Returns every user.
   async getAllUsers() {
     const allResults = []
+    const seen = new Set()
     let page = 1
-    let nextEndpoint = `/api/v3/core/users/?page_size=200&page=${page}`
+    let nextEndpoint = '/api/v3/core/users/?page_size=200&page=1'
 
-    while (nextEndpoint) {
+    while (nextEndpoint && !seen.has(nextEndpoint)) {
+      seen.add(nextEndpoint)
       const data = await this.request(nextEndpoint)
       if (Array.isArray(data)) {
         allResults.push(...data)
