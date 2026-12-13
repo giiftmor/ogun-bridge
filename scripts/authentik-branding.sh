@@ -14,36 +14,9 @@ cd "${REPO_ROOT}"
 
 if [[ -f ".env" ]]; then
   set -a
-  # Tolerate .env lines that are not valid shell (e.g. unquoted values
-  # containing spaces): the source runs in a `|| true` context so later
-  # lines still load, and the Authentik vars are parsed directly below
-  # if they did not come through.
   # shellcheck disable=SC1091
-  . "./.env" 2>/dev/null || true
+  . "./.env"
   set +a
-fi
-
-# Fallback: extract AUTHENTIK_URL / AUTHENTIK_TOKEN straight from .env
-# if sourcing did not provide them.
-for _var in AUTHENTIK_URL AUTHENTIK_TOKEN; do
-  if [[ -z "${!_var:-}" && -f ".env" ]]; then
-    _raw="$(grep -E "^${_var}=" ".env" | tail -n 1 | cut -d= -f2- | tr -d '\r' || true)"
-    _raw="${_raw#[\"\']}"
-    _raw="${_raw%[\"\']}"
-    printf -v "${_var}" '%s' "${_raw}"
-    export "${_var}"
-  fi
-done
-unset _var _raw
-
-if [[ -z "${AUTHENTIK_URL:-}" ]]; then
-  echo "ERROR: AUTHENTIK_URL is unset (expected in .env at repo root)" >&2
-  exit 1
-fi
-
-if [[ -z "${AUTHENTIK_TOKEN:-}" ]]; then
-  echo "ERROR: AUTHENTIK_TOKEN is unset (expected in .env at repo root)" >&2
-  exit 1
 fi
 
 DRY_RUN=0
@@ -58,6 +31,20 @@ done
 
 export DRY_RUN
 
+# Credentials are only required for a live apply; --dry-run must work
+# with no AUTHENTIK_* set at all.
+if [[ "${DRY_RUN}" -ne 1 ]]; then
+  if [[ -z "${AUTHENTIK_URL:-}" ]]; then
+    echo "ERROR: AUTHENTIK_URL is unset (expected in .env at repo root)" >&2
+    exit 1
+  fi
+
+  if [[ -z "${AUTHENTIK_TOKEN:-}" ]]; then
+    echo "ERROR: AUTHENTIK_TOKEN is unset (expected in .env at repo root)" >&2
+    exit 1
+  fi
+fi
+
 python3 - <<'PYEOF'
 import json
 import os
@@ -65,9 +52,15 @@ import sys
 import urllib.error
 import urllib.request
 
-BASE_URL = os.environ["AUTHENTIK_URL"].rstrip("/")
-TOKEN = os.environ["AUTHENTIK_TOKEN"]
 DRY_RUN = os.environ.get("DRY_RUN", "0") == "1"
+
+# Credentials are only read when actually applying; a dry run must not
+# require AUTHENTIK_URL / AUTHENTIK_TOKEN (and never prints the token).
+BASE_URL = ""
+TOKEN = ""
+if not DRY_RUN:
+    BASE_URL = os.environ["AUTHENTIK_URL"].rstrip("/")
+    TOKEN = os.environ["AUTHENTIK_TOKEN"]
 
 BRAND_ID = "54af68ac-72ec-4f62-a61b-81b4412ac421"
 
@@ -108,7 +101,8 @@ OPERATIONS = [
 ]
 
 
-def request(method, path, payload=None, quiet=False):
+def request(method, path, payload=None, tolerant=False):
+    """Return (status, parsed_body, error). Non-tolerant calls exit on error."""
     url = BASE_URL + path
     data = None
     headers = {
@@ -122,17 +116,17 @@ def request(method, path, payload=None, quiet=False):
     try:
         with urllib.request.urlopen(req) as resp:
             body = resp.read().decode("utf-8", errors="replace")
-            return resp.status, (json.loads(body) if body.strip() else {})
+            return resp.status, (json.loads(body) if body.strip() else {}), None
     except urllib.error.HTTPError as exc:
         body = exc.read().decode("utf-8", errors="replace")
-        if quiet:
-            return exc.code, {}
+        if tolerant:
+            return exc.code, {}, f"HTTP {exc.code}: {body[:300]}"
         print(f"ERROR: {method} {path} failed with HTTP {exc.code}", file=sys.stderr)
         print(f"Response body: {body}", file=sys.stderr)
         sys.exit(1)
     except urllib.error.URLError as exc:
-        if quiet:
-            return 0, {}
+        if tolerant:
+            return 0, {}, f"request failed: {exc.reason}"
         print(f"ERROR: {method} {path} failed: {exc.reason}", file=sys.stderr)
         sys.exit(1)
 
@@ -146,13 +140,13 @@ if DRY_RUN:
     sys.exit(0)
 
 for method, path, payload in OPERATIONS:
-    status, _ = request(method, path, payload)
+    status, _, _ = request(method, path, payload)
     print(f"{method} {path} -> HTTP {status}")
 
 # Verify: read back brand + settings and report the resulting state.
-_, brand = request("GET", f"/api/v3/core/brands/{BRAND_ID}/")
-_, settings = request("GET", "/api/v3/admin/settings/")
-_, flow = request("GET", "/api/v3/flows/instances/default-authentication-flow/")
+_, brand, _ = request("GET", f"/api/v3/core/brands/{BRAND_ID}/")
+_, settings, _ = request("GET", "/api/v3/admin/settings/")
+_, flow, _ = request("GET", "/api/v3/flows/instances/default-authentication-flow/")
 
 css = brand.get("branding_custom_css") or ""
 print(f"branding_title={brand.get('branding_title')}")
@@ -161,12 +155,18 @@ print(f"footer_links={json.dumps(settings.get('footer_links'))}")
 print(f"flow title={flow.get('title')}")
 # ui_theme / default_locale are read-only and only exposed on the
 # "current brand" representation, not the by-ID brand used above.
-_, current = request("GET", "/api/v3/core/brands/current/", quiet=True)
-ui_theme = current.get("ui_theme") or "automatic"
-default_locale = current.get("default_locale") or ""
-print(
-    "ui_theme and default_locale are not settable via the API in this "
-    "Authentik version \u2014 left at their current values "
-    f'(ui_theme={ui_theme}, default_locale="{default_locale}").'
-)
+status, current, err = request("GET", "/api/v3/core/brands/current/", tolerant=True)
+if err is None and status == 200 and "ui_theme" in current and "default_locale" in current:
+    print(
+        "ui_theme and default_locale are not settable via the API in this "
+        "Authentik version \u2014 left at their current values "
+        f'(ui_theme={current.get("ui_theme")}, default_locale="{current.get("default_locale") or ""}").'
+    )
+else:
+    reason = err if err is not None else f"unexpected response (HTTP {status})"
+    print(
+        "ui_theme and default_locale are not settable via the API in this "
+        "Authentik version, but their current values could not be read "
+        f"(GET /core/brands/current/ failed: {reason}); left unchanged."
+    )
 PYEOF
