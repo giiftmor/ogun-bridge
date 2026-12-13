@@ -5,7 +5,7 @@ import { apiClient } from '../services/api'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
-import { Shield, Loader2 } from 'lucide-react'
+import { Shield, Loader2, XCircle, CheckCircle, Mail } from 'lucide-react'
 import { PasswordStrengthMeter } from '@/components/PasswordStrengthMeter'
 
 export function CreatePassword() {
@@ -17,6 +17,9 @@ export function CreatePassword() {
   const [verifying, setVerifying] = useState(true)
   const [validToken, setValidToken] = useState(false)
   const [username, setUsername] = useState('')
+  const [resendInput, setResendInput] = useState('')
+  const [resending, setResending] = useState(false)
+  const [resendSuccess, setResendSuccess] = useState(false)
 
   useEffect(() => {
     const verifyToken = async () => {
@@ -26,6 +29,15 @@ export function CreatePassword() {
     }
     if (token) verifyToken()
   }, [token])
+
+  const handleResend = async (e) => {
+    e.preventDefault()
+    if (!resendInput.trim()) { toast.error('Please enter your username or email'); return }
+    setResending(true)
+    try { await apiClient.resendResetToken(resendInput.trim()); setResendSuccess(true); toast.success('If the account exists, a new link is on its way.') }
+    catch (err) { toast.error(err.message || 'Failed to send a new link') }
+    finally { setResending(false) }
+  }
 
   const handleSubmit = async (e) => {
     e.preventDefault()
@@ -65,15 +77,46 @@ export function CreatePassword() {
     return (
       <div className="min-h-screen flex items-center justify-center bg-page">
         <Card className="max-w-md w-full p-8">
-          <CardContent className="p-0 text-center">
-            <div className="mx-auto flex items-center justify-center h-12 w-12 rounded-full bg-danger-bg mb-4">
-              <XCircle className="h-6 w-6 text-danger-text" />
-            </div>
-            <h1 className="text-[20px] font-medium text-primary mb-2">Invalid Link</h1>
-            <p className="text-[13px] text-secondary">This invitation link is invalid or has expired.</p>
-            <div className="mt-4">
-              <Link to="/login" className="text-[13px] text-accent hover:text-accent-hover transition-colors duration-150">Back to Login</Link>
-            </div>
+          <CardContent className="p-0">
+            {resendSuccess ? (
+              <div className="text-center">
+                <CheckCircle className="h-12 w-12 text-success-text mx-auto mb-4" />
+                <h1 className="text-[20px] font-medium text-primary mb-2">Check Your Email</h1>
+                <p className="text-[13px] text-secondary mb-6">If the account exists, a new link is on its way.</p>
+                <Link to="/login" className="text-[13px] text-accent hover:text-accent-hover transition-colors duration-150">Back to Login</Link>
+              </div>
+            ) : (
+              <>
+                <div className="text-center mb-6">
+                  <div className="mx-auto flex items-center justify-center h-12 w-12 rounded-full bg-danger-bg mb-4">
+                    <XCircle className="h-6 w-6 text-danger-text" />
+                  </div>
+                  <h1 className="text-[20px] font-medium text-primary mb-2">Invalid Link</h1>
+                  <p className="text-[13px] text-secondary">This invitation link is invalid or has expired.</p>
+                </div>
+                <form onSubmit={handleResend} className="space-y-4">
+                  <div>
+                    <label className="block text-[12px] font-medium text-secondary mb-1.5">Username or Email</label>
+                    <div className="relative">
+                      <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-tertiary" />
+                      <Input
+                        type="text" value={resendInput}
+                        onChange={(e) => setResendInput(e.target.value)}
+                        placeholder="Enter your username or email"
+                        className="pl-10"
+                      />
+                    </div>
+                  </div>
+                  <Button type="submit" disabled={resending} className="w-full">
+                    {resending ? <span className="flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" />Sending...</span>
+                      : 'Send me a new link'}
+                  </Button>
+                </form>
+                <div className="mt-4 text-center">
+                  <Link to="/login" className="text-[13px] text-accent hover:text-accent-hover transition-colors duration-150">Back to Login</Link>
+                </div>
+              </>
+            )}
           </CardContent>
         </Card>
       </div>
