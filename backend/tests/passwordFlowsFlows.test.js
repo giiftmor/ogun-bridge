@@ -32,8 +32,6 @@ vi.mock('../src/services/userProfileService.js', () => ({
 const mockSend = vi.fn()
 vi.mock('../src/services/emailService.js', () => ({
   sendPasswordCreationEmail: mockSend,
-  sendPasswordResetEmail: vi.fn(),
-  sendBulkPasswordEmails: vi.fn(),
 }))
 
 let flows
@@ -88,6 +86,12 @@ describe('forceReset', () => {
     expect(r).toMatchObject({ success: true, emailSent: true, locked: true })
   })
 
+  it('still reports the lock when the audit log write rejects', async () => {
+    mockAudit.mockRejectedValue(new Error('audit down'))
+    const r = await flows.forceReset({ username: 'thabo' })
+    expect(r).toMatchObject({ success: true, emailSent: true, locked: true })
+  })
+
   it('does not lock an account that has never had a usable password', async () => {
     mockQuery.mockResolvedValue({
       rows: [{ id: 5, password_hash: '$2a$10$placeholderfordummyuseonly' }], rowCount: 1,
@@ -130,6 +134,16 @@ describe('invite', () => {
     expect(mockAudit).toHaveBeenCalledWith(expect.objectContaining({
       action: 'password_invite_sent', entity_type: 'user', entity_id: 'thabo',
     }))
+  })
+
+  it('discards the token when the send resolves as failed', async () => {
+    mockSend.mockResolvedValue({ success: false, error: 'smtp down' })
+    const r = await flows.invite({ username: 'thabo' })
+    expect(r).toMatchObject({ success: false, emailSent: false })
+    expect(r.error).toMatch(/smtp down/)
+    expect(mockQuery.mock.calls.some(([sql]) => /DELETE FROM password_reset_tokens WHERE token/.test(sql))).toBe(true)
+    expect(mockEnsureProfile).not.toHaveBeenCalled()
+    expect(mockAudit).not.toHaveBeenCalled()
   })
 
   it('discards the token and returns a structured failure when the send throws', async () => {

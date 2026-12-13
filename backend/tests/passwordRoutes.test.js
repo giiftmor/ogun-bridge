@@ -43,8 +43,6 @@ vi.mock('../src/services/authentikClient.js', () => ({
 }))
 vi.mock('../src/services/emailService.js', () => ({
   sendPasswordCreationEmail: vi.fn().mockResolvedValue({ success: true, messageId: 'red-1' }),
-  sendPasswordResetEmail: vi.fn().mockResolvedValue({ success: true, messageId: 'red-2' }),
-  sendBulkPasswordEmails: vi.fn(),
 }))
 vi.mock('../src/services/authorizer.js', () => ({ resolveRole: vi.fn() }))
 vi.mock('../src/services/config.js', () => ({

@@ -530,7 +530,7 @@ authRouter.post('/reset-password', async (req, res) => {
 
     // Update LDAP password
     const ldapOk = await ldapClient.setUserPassword(username, newPassword)
-    if (!ldapOk.success) {
+    if (!ldapOk.success && ldapOk.error !== 'dn-not-found') {
       throw new AppError('DEPENDENCY_FAILURE', ldapOk.errorMessage || 'Failed to update LDAP password')
     }
 
@@ -561,15 +561,19 @@ authRouter.post('/reset-password', async (req, res) => {
     await revokeSessions(username)
     await clearTempMarker(username)
 
-    await createAuditLog({
-      action: 'password_reset',
-      actor: username,
-      entity_type: 'user',
-      entity_id: username,
-      changes: { method: 'token_reset', kind: row.kind },
-      source: 'api',
-      success: true,
-    })
+    try {
+      await createAuditLog({
+        action: 'password_reset',
+        actor: username,
+        entity_type: 'user',
+        entity_id: username,
+        changes: { method: 'token_reset', kind: row.kind },
+        source: 'api',
+        success: true,
+      })
+    } catch (auditErr) {
+      logger.warn('Failed to audit password reset', { username, error: auditErr?.message || String(auditErr) })
+    }
 
     res.json({ success: true, message: 'Password updated successfully' })
   } catch (error) {
@@ -627,7 +631,7 @@ authRouter.post('/change-password', async (req, res) => {
 
     // Update LDAP password
     const ldapOk = await ldapClient.setUserPassword(username, newPassword)
-    if (!ldapOk.success) {
+    if (!ldapOk.success && ldapOk.error !== 'dn-not-found') {
       throw new AppError('DEPENDENCY_FAILURE', ldapOk.errorMessage || 'Failed to update password')
     }
 
@@ -650,6 +654,20 @@ authRouter.post('/change-password', async (req, res) => {
       'UPDATE auth_users SET password_hash = $1 WHERE username = $2',
       [hashed, username]
     )
+
+    await createAuditLog({
+      action: 'password_change',
+      actor: username,
+      entity_type: 'user',
+      entity_id: username,
+      changes: {
+        source: 'authenticated_change',
+        ldapUpdated: ldapOk.success,
+        ldapSkipped: ldapOk.error === 'dn-not-found',
+      },
+      source: 'api',
+      success: true,
+    })
 
     res.json({ success: true, message: 'Password changed successfully' })
   } catch (error) {

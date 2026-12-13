@@ -6,8 +6,6 @@ vi.mock('../src/lib/db.js', () => ({ pool: { query: mockQuery } }))
 const mockSend = vi.fn()
 vi.mock('../src/services/emailService.js', () => ({
   sendPasswordCreationEmail: mockSend,
-  sendPasswordResetEmail: vi.fn(),
-  sendBulkPasswordEmails: vi.fn(),
 }))
 
 let flows

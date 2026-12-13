@@ -8,6 +8,7 @@ const mockGetUsers = vi.fn()
 const mockGetGroups = vi.fn()
 const mockUpdateUser = vi.fn()
 const mockSetPassword = vi.fn()
+const mockRevokeUserSessions = vi.fn()
 vi.mock('../src/services/authentikClient.js', () => ({
   authentikClient: {
     getUserByUsername: mockGetUser,
@@ -15,14 +16,15 @@ vi.mock('../src/services/authentikClient.js', () => ({
     getGroups: mockGetGroups,
     updateUser: mockUpdateUser,
     setPassword: mockSetPassword,
-    revokeUserSessions: vi.fn(),
+    revokeUserSessions: mockRevokeUserSessions,
   },
 }))
 
 const mockSetLdap = vi.fn()
 vi.mock('../src/services/ldapClient.js', () => ({ ldapClient: { setUserPassword: mockSetLdap } }))
+const mockDeleteUserSessions = vi.fn()
 vi.mock('../src/middleware/auth.js', () => ({
-  deleteUserSessions: vi.fn(),
+  deleteUserSessions: mockDeleteUserSessions,
   authenticate: (req, res, next) => next(),
   requireRole: () => (req, res, next) => next(),
   protectPasswordOperation: (req, res, next) => next(),
@@ -41,8 +43,6 @@ vi.mock('../src/services/logCache.js', () => ({ addLogToCache: vi.fn() }))
 const mockSend = vi.fn()
 vi.mock('../src/services/emailService.js', () => ({
   sendPasswordCreationEmail: mockSend,
-  sendPasswordResetEmail: vi.fn(),
-  sendBulkPasswordEmails: vi.fn(),
 }))
 const mockWarn = vi.fn()
 vi.mock('../src/utils/logger.js', () => ({
@@ -54,7 +54,10 @@ let validatePassword
 beforeEach(async () => {
   vi.resetModules()
   ;[mockQuery, mockGetUser, mockGetUsers, mockUpdateUser, mockSetLdap,
-    mockGetGroups, mockSetPassword, mockAudit, mockSend, mockWarn].forEach((m) => m.mockReset())
+    mockGetGroups, mockSetPassword, mockRevokeUserSessions, mockDeleteUserSessions,
+    mockAudit, mockSend, mockWarn].forEach((m) => m.mockReset())
+  mockRevokeUserSessions.mockResolvedValue({ revoked: 1, failed: 0 })
+  mockDeleteUserSessions.mockResolvedValue(1)
   mockQuery.mockResolvedValue({ rows: [{ id: 5 }], rowCount: 1 })
   mockSetLdap.mockResolvedValue({ success: true, error: null, errorMessage: null })
   mockGetGroups.mockResolvedValue([])
@@ -182,6 +185,14 @@ describe('sweepExpiredTempPasswords', () => {
     expect(r.rotated).toBe(1)
     expect(mockSetLdap).toHaveBeenCalledTimes(1)
     expect(mockSetLdap.mock.calls[0][0]).toBe('stale')
+    expect(mockRevokeUserSessions).toHaveBeenCalledWith(1)
+  })
+
+  it('still reports rotated when session revocation fails after rotation', async () => {
+    mockRevokeUserSessions.mockRejectedValue(new Error('revoke down'))
+    mockDeleteUserSessions.mockRejectedValue(new Error('ogun revoke down'))
+    const r = await flows.rotateToRandomAndSendLink('thabo')
+    expect(r).toEqual({ rotated: true, emailSent: true })
   })
 
   it('skips a stale user with no deliverable email instead of locking them out', async () => {

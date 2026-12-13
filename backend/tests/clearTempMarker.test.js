@@ -7,7 +7,7 @@ vi.mock('../src/services/authentikClient.js', () => ({
 }))
 vi.mock('../src/lib/db.js', () => ({ pool: { query: vi.fn() } }))
 vi.mock('../src/services/emailService.js', () => ({
-  sendPasswordCreationEmail: vi.fn(), sendPasswordResetEmail: vi.fn(), sendBulkPasswordEmails: vi.fn(),
+  sendPasswordCreationEmail: vi.fn(),
 }))
 vi.mock('../src/services/ldapClient.js', () => ({ ldapClient: { setUserPassword: vi.fn() } }))
 vi.mock('../src/middleware/auth.js', () => ({ deleteUserSessions: vi.fn() }))

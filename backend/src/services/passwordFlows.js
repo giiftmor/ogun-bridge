@@ -416,6 +416,18 @@ export async function rotateToRandomAndSendLink(username) {
 
   // Post-rotation bookkeeping must never fail the flow (see tempPassword).
   try {
+    const sessions = await revokeSessions(username)
+    if (sessions.error) {
+      logger.warn('Failed to revoke sessions after temp password retirement', {
+        username, authentik: sessions.authentik, ogun: sessions.ogun, error: sessions.error,
+      })
+    }
+  } catch (error) {
+    logger.warn('Failed to revoke sessions after temp password retirement', {
+      username, error: error?.message || String(error),
+    })
+  }
+  try {
     await stampTempPasswordMarker(aUser)
   } catch (error) {
     logger.warn('Failed to stamp temp password marker after rotation', {
@@ -487,13 +499,14 @@ export async function invite({ username, createdBy = null }) {
   }
 
   if (!result?.success) {
+    await pool.query('DELETE FROM password_reset_tokens WHERE token = $1', [token])
     return {
       success: false,
       emailSent: false,
       email,
-      token,
-      expiresAt,
-      messageId: result?.messageId,
+      token: null,
+      expiresAt: null,
+      messageId: null,
       error: result?.error || 'Failed to send invite email',
     }
   }
@@ -564,15 +577,21 @@ export async function forceReset({ username, createdBy = null }) {
     error = lockResult.error || null
   }
 
-  await createAuditLog({
-    action: 'password_force_reset',
-    actor: createdBy || 'api',
-    entity_type: 'user',
-    entity_id: username,
-    changes: { email, locked, sessionsRevoked },
-    source: 'api',
-    success: true,
-  })
+  try {
+    await createAuditLog({
+      action: 'password_force_reset',
+      actor: createdBy || 'api',
+      entity_type: 'user',
+      entity_id: username,
+      changes: { email, locked, sessionsRevoked },
+      source: 'api',
+      success: true,
+    })
+  } catch (error) {
+    logger.warn('Failed to audit force reset', {
+      username, error: error?.message || String(error),
+    })
+  }
 
   return {
     success: true,

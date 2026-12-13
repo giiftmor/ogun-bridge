@@ -2,13 +2,16 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const mockQuery = vi.fn()
 vi.mock('../src/lib/db.js', () => ({ pool: { query: mockQuery } }))
+const mockSetLdapPassword = vi.fn()
 vi.mock('../src/services/ldapClient.js', () => ({
-  ldapClient: { setUserPassword: vi.fn().mockResolvedValue({ success: true }) },
+  ldapClient: { setUserPassword: mockSetLdapPassword },
 }))
+const mockGetAkUser = vi.fn()
+const mockSetAkPassword = vi.fn()
 vi.mock('../src/services/authentikClient.js', () => ({
   authentikClient: {
-    getUserByUsername: vi.fn().mockResolvedValue(null),
-    setPassword: vi.fn(),
+    getUserByUsername: mockGetAkUser,
+    setPassword: mockSetAkPassword,
   },
 }))
 const mockRevoke = vi.fn()
@@ -50,6 +53,9 @@ beforeEach(() => {
   mockRevoke.mockReset()
   mockClearMarker.mockReset()
   mockAudit.mockReset()
+  mockSetLdapPassword.mockReset().mockResolvedValue({ success: true })
+  mockGetAkUser.mockReset().mockResolvedValue(null)
+  mockSetAkPassword.mockReset().mockResolvedValue({ success: true })
   mockQuery.mockResolvedValueOnce({
     rows: [{ id: 1, username: 'thabo', expires_at: new Date(Date.now() + 3600_000), used: false, kind: 'temp' }],
   })
@@ -71,4 +77,40 @@ it('signs the user out everywhere and clears the temp marker after a set', async
     .toBeLessThan(mockClearMarker.mock.invocationCallOrder[0])
   expect(mockClearMarker.mock.invocationCallOrder[0])
     .toBeLessThan(mockAudit.mock.invocationCallOrder[0])
+})
+
+async function runReset() {
+  const { authRouter } = await import('../src/routes/auth.js')
+  const res = { status: vi.fn(() => res), json: vi.fn() }
+  await handlerFor(authRouter, '/reset-password')({ body: { token: 't', newPassword: 'Str0ng!pass' } }, res, () => {})
+  return res
+}
+
+it('still resets an Authentik-only user when LDAP has no entry (dn-not-found)', async () => {
+  mockSetLdapPassword.mockResolvedValue({
+    success: false, error: 'dn-not-found', errorMessage: 'LDAP user entry not found: uid=thabo',
+  })
+  mockGetAkUser.mockResolvedValue({ pk: 7, username: 'thabo' })
+  const res = await runReset()
+  expect(res.json).toHaveBeenCalledWith({ success: true, message: 'Password updated successfully' })
+  expect(mockSetAkPassword).toHaveBeenCalledWith(7, 'Str0ng!pass')
+  expect(mockQuery.mock.calls.some(([sql]) => /UPDATE auth_users SET password_hash/.test(sql))).toBe(true)
+  expect(mockClearMarker).toHaveBeenCalledWith('thabo')
+})
+
+it('fails without writing the hash when LDAP is down', async () => {
+  mockSetLdapPassword.mockResolvedValue({
+    success: false, error: 'ldap-down', errorMessage: 'LDAP password rotation failed',
+  })
+  const res = await runReset()
+  // DEPENDENCY_FAILURE maps to 502 in AppError — a 5xx failure, no hash write.
+  expect(res.status).toHaveBeenCalledWith(502)
+  expect(mockQuery.mock.calls.some(([sql]) => /UPDATE auth_users SET password_hash/.test(sql))).toBe(false)
+  expect(mockClearMarker).not.toHaveBeenCalled()
+})
+
+it('still responds success when the audit log write rejects', async () => {
+  mockAudit.mockRejectedValue(new Error('audit down'))
+  const res = await runReset()
+  expect(res.json).toHaveBeenCalledWith({ success: true, message: 'Password updated successfully' })
 })
