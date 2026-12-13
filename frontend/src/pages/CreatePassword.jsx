@@ -14,7 +14,7 @@ export function CreatePassword() {
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [loading, setLoading] = useState(false)
-  const [verifying, setVerifying] = useState(true)
+  const [verifying, setVerifying] = useState(() => Boolean(token))
   const [validToken, setValidToken] = useState(false)
   const [username, setUsername] = useState('')
   const [resendInput, setResendInput] = useState('')
