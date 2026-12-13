@@ -27,6 +27,11 @@ const SERVICE_ICONS = {
   mail: Mail, vpn: Shield, media: Play, cloud: Cloud, key: Key,
 }
 
+function describeError(error) {
+  const translated = translateError(error)
+  return translated.matched ? translated.message : (error?.message || translated.originalError)
+}
+
 export function UserBrowser() {
   const [searchTerm, setSearchTerm] = useState('')
   const [selectedUser, setSelectedUser] = useState(null)
@@ -160,7 +165,7 @@ export function UserBrowser() {
       if (data.locked === true) { toast.success(`Locked. Link sent to ${data.email}.`) }
       else { toast.error(`Link sent to ${data.email}. Account was not locked — check the logs.`) }
     },
-    onError: (error) => toast.error(translateError(error).message),
+    onError: (error) => toast.error(describeError(error)),
   })
 
   const inviteUserMutation = useMutation({
@@ -168,7 +173,7 @@ export function UserBrowser() {
     onSuccess: (data) => {
       toast.success(`Link sent to ${data.email}.`)
     },
-    onError: (error) => toast.error(translateError(error).message),
+    onError: (error) => toast.error(describeError(error)),
   })
 
   const createUserMutation = useMutation({
@@ -382,7 +387,7 @@ export function UserBrowser() {
                   <ArrowLeft className="h-4 w-4" />
                   Back to user list
                 </button>
-                <Tabs key={selectedUser.id} value={activeTab} onValueChange={setActiveTab}>
+                <Tabs key={selectedUser.id} value={activeTab} onValueChange={(value) => { setActiveTab(value); setPasswordMenuOpen(false) }}>
                   <div className="overflow-x-auto">
                     <TabsList className="w-full min-w-[400px] grid grid-cols-3">
                       <TabsTrigger value="profile"><User className="h-4 w-4 sm:mr-2" /><span className="hidden sm:inline">Profile</span><span className="sm:hidden">Profile</span></TabsTrigger>
@@ -881,7 +886,7 @@ export function UserBrowser() {
 
           {/* Detail content */}
           <div className="overflow-y-auto h-[calc(100vh-80px)] pb-8">
-            <Tabs key={selectedUser.id + activeTab} value={activeTab} onValueChange={setActiveTab}>
+            <Tabs key={selectedUser.id + activeTab} value={activeTab} onValueChange={(value) => { setActiveTab(value); setPasswordMenuOpen(false) }}>
               <div className="overflow-x-auto border-b">
                 <TabsList className="w-full min-w-[300px] grid grid-cols-3 bg-transparent justify-start px-4 h-auto">
                   <TabsTrigger value="profile" className="data-[state=active]:bg-muted"><User className="h-4 w-4 mr-2" />Profile</TabsTrigger>

@@ -100,6 +100,7 @@ export function translateError(error) {
   for (const mapping of errorMappings) {
     if (mapping.pattern.test(errorMessage)) {
       return {
+        matched: true,
         originalError: errorMessage,
         message: mapping.message,
         action: mapping.action,
@@ -111,6 +112,7 @@ export function translateError(error) {
 
   // Default fallback for unmatched errors
   return {
+    matched: false,
     originalError: errorMessage,
     message: 'An unexpected error occurred. Please try again or contact support.',
     action: 'Check Logs',

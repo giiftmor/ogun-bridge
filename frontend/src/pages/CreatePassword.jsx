@@ -27,7 +27,8 @@ export function CreatePassword() {
       catch (err) { setValidToken(false); toast.error('Invalid or expired invitation link') }
       finally { setVerifying(false) }
     }
-    if (token) verifyToken()
+    if (!token) { setVerifying(false); setValidToken(false); return }
+    verifyToken()
   }, [token])
 
   const handleResend = async (e) => {
@@ -91,8 +92,8 @@ export function CreatePassword() {
                   <div className="mx-auto flex items-center justify-center h-12 w-12 rounded-full bg-danger-bg mb-4">
                     <XCircle className="h-6 w-6 text-danger-text" />
                   </div>
-                  <h1 className="text-[20px] font-medium text-primary mb-2">Invalid Link</h1>
-                  <p className="text-[13px] text-secondary">This invitation link is invalid or has expired.</p>
+                  <h1 className="text-[20px] font-medium text-primary mb-2">{token ? 'Invalid Link' : 'Get a new link'}</h1>
+                  <p className="text-[13px] text-secondary">{token ? 'This invitation link is invalid or has expired.' : "Enter your username or email and we'll send you a link to set your password."}</p>
                 </div>
                 <form onSubmit={handleResend} className="space-y-4">
                   <div>
