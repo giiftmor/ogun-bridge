@@ -197,10 +197,10 @@ export function UserBrowser() {
   const generateTempPasswordMutation = useMutation({
     mutationFn: (username) => apiClient.generateTempPassword(username),
     onSuccess: (data) => {
-      if (data.success || data.email_sent) { toast.success(`Temporary password sent to ${data.email}`) }
+      if (data.success || data.emailSent) { toast.success(`Temporary password sent to ${data.email}`) }
       else { toast.error(data.message || 'Failed to generate password') }
     },
-    onError: (error) => toast.error(translateError(error).message),
+    onError: (error) => toast.error(describeError(error)),
   })
 
   const exportCSVMutation = useMutation({
