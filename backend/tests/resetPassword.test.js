@@ -74,7 +74,7 @@ it('signs the user out everywhere and clears the temp marker after a set', async
   expect(mockClearMarker).toHaveBeenCalledWith('thabo')
   expect(mockAudit).toHaveBeenCalledWith(expect.objectContaining({
     action: 'password_reset',
-    changes: expect.objectContaining({ kind: 'temp' }),
+    changes: expect.objectContaining({ kind: 'temp', ldapUpdated: true, ldapSkipped: false }),
   }))
   expect(mockAudit.mock.calls[0][0].changes.kind).toBe('temp')
   expect(mockRevoke.mock.invocationCallOrder[0])
@@ -100,11 +100,12 @@ it('still resets an Authentik-only user when LDAP has no entry (dn-not-found)', 
   expect(mockSetAkPassword).toHaveBeenCalledWith(7, 'Str0ng!pass')
   expect(mockQuery.mock.calls.some(([sql]) => /UPDATE auth_users SET password_hash/.test(sql))).toBe(true)
   expect(mockClearMarker).toHaveBeenCalledWith('thabo')
+  expect(mockAudit.mock.calls[0][0].changes).toMatchObject({ ldapUpdated: false, ldapSkipped: true })
 })
 
-it('fails without writing the hash when LDAP is down', async () => {
+it('fails without writing the hash when the LDAP write fails', async () => {
   mockSetLdapPassword.mockResolvedValue({
-    success: false, error: 'ldap-down', errorMessage: 'LDAP password rotation failed',
+    success: false, error: 'ldap-write-failed', errorMessage: 'Failed to set password in LDAP: Unable to modify LDAP entry',
   })
   const res = await runReset()
   // DEPENDENCY_FAILURE maps to 502 in AppError — a 5xx failure, no hash write.
@@ -129,4 +130,40 @@ it('still responds success on change-password when the audit log write rejects',
     body: { currentPassword: '0ld!passw0rd', newPassword: 'Str0ng!pass' },
   }, res, () => {})
   expect(res.json).toHaveBeenCalledWith({ success: true, message: 'Password changed successfully' })
+})
+
+async function runChangePassword() {
+  const { authRouter } = await import('../src/routes/auth.js')
+  const res = { status: vi.fn(() => res), json: vi.fn() }
+  await handlerFor(authRouter, '/change-password')({
+    headers: { authorization: 'Bearer tok' },
+    cookies: {},
+    body: { currentPassword: '0ld!passw0rd', newPassword: 'Str0ng!pass' },
+  }, res, () => {})
+  return res
+}
+
+it('still changes the password when LDAP has no entry on change-password (dn-not-found)', async () => {
+  mockSetLdapPassword.mockResolvedValue({
+    success: false, error: 'dn-not-found', errorMessage: 'LDAP user entry not found: thabo',
+  })
+  const res = await runChangePassword()
+  expect(res.json).toHaveBeenCalledWith({ success: true, message: 'Password changed successfully' })
+  expect(mockQuery.mock.calls.some(([sql]) => /UPDATE auth_users SET password_hash/.test(sql))).toBe(true)
+  expect(mockAudit).toHaveBeenCalledWith(expect.objectContaining({
+    action: 'password_change',
+    changes: expect.objectContaining({
+      source: 'authenticated_change', ldapUpdated: false, ldapSkipped: true,
+    }),
+  }))
+})
+
+it('fails with 502 and does not write the hash on change-password when the LDAP write fails', async () => {
+  mockSetLdapPassword.mockResolvedValue({
+    success: false, error: 'ldap-write-failed', errorMessage: 'Failed to set password in LDAP: Unable to modify LDAP entry',
+  })
+  const res = await runChangePassword()
+  expect(res.status).toHaveBeenCalledWith(502)
+  expect(mockQuery.mock.calls.some(([sql]) => /UPDATE auth_users SET password_hash/.test(sql))).toBe(false)
+  expect(mockAudit).not.toHaveBeenCalled()
 })

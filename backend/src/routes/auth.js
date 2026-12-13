@@ -567,7 +567,12 @@ authRouter.post('/reset-password', async (req, res) => {
         actor: username,
         entity_type: 'user',
         entity_id: username,
-        changes: { method: 'token_reset', kind: row.kind },
+        changes: {
+          method: 'token_reset',
+          kind: row.kind,
+          ldapUpdated: ldapOk.success,
+          ldapSkipped: ldapOk.error === 'dn-not-found',
+        },
         source: 'api',
         success: true,
       })
