@@ -3,8 +3,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 const mockQuery = vi.fn()
 vi.mock('../src/lib/db.js', () => ({ pool: { query: mockQuery } }))
 const mockSetLdapPassword = vi.fn()
+const mockVerifyLdapPassword = vi.fn()
 vi.mock('../src/services/ldapClient.js', () => ({
-  ldapClient: { setUserPassword: mockSetLdapPassword },
+  ldapClient: { setUserPassword: mockSetLdapPassword, verifyPassword: mockVerifyLdapPassword },
 }))
 const mockGetAkUser = vi.fn()
 const mockSetAkPassword = vi.fn()
@@ -23,8 +24,9 @@ vi.mock('../src/services/passwordFlows.js', () => ({
   selfService: vi.fn(),
   tempPassword: vi.fn(),
 }))
+const mockValidateSession = vi.fn()
 vi.mock('../src/middleware/auth.js', () => ({
-  validateSession: vi.fn(),
+  validateSession: mockValidateSession,
   createSession: vi.fn(),
   deleteSession: vi.fn(),
   requireSuperAdmin: (req, res, next) => next(),
@@ -54,6 +56,8 @@ beforeEach(() => {
   mockClearMarker.mockReset()
   mockAudit.mockReset()
   mockSetLdapPassword.mockReset().mockResolvedValue({ success: true })
+  mockVerifyLdapPassword.mockReset().mockResolvedValue(true)
+  mockValidateSession.mockReset().mockResolvedValue({ username: 'thabo' })
   mockGetAkUser.mockReset().mockResolvedValue(null)
   mockSetAkPassword.mockReset().mockResolvedValue({ success: true })
   mockQuery.mockResolvedValueOnce({
@@ -113,4 +117,16 @@ it('still responds success when the audit log write rejects', async () => {
   mockAudit.mockRejectedValue(new Error('audit down'))
   const res = await runReset()
   expect(res.json).toHaveBeenCalledWith({ success: true, message: 'Password updated successfully' })
+})
+
+it('still responds success on change-password when the audit log write rejects', async () => {
+  mockAudit.mockRejectedValue(new Error('audit down'))
+  const { authRouter } = await import('../src/routes/auth.js')
+  const res = { status: vi.fn(() => res), json: vi.fn() }
+  await handlerFor(authRouter, '/change-password')({
+    headers: { authorization: 'Bearer tok' },
+    cookies: {},
+    body: { currentPassword: '0ld!passw0rd', newPassword: 'Str0ng!pass' },
+  }, res, () => {})
+  expect(res.json).toHaveBeenCalledWith({ success: true, message: 'Password changed successfully' })
 })

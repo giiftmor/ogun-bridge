@@ -655,19 +655,23 @@ authRouter.post('/change-password', async (req, res) => {
       [hashed, username]
     )
 
-    await createAuditLog({
-      action: 'password_change',
-      actor: username,
-      entity_type: 'user',
-      entity_id: username,
-      changes: {
-        source: 'authenticated_change',
-        ldapUpdated: ldapOk.success,
-        ldapSkipped: ldapOk.error === 'dn-not-found',
-      },
-      source: 'api',
-      success: true,
-    })
+    try {
+      await createAuditLog({
+        action: 'password_change',
+        actor: username,
+        entity_type: 'user',
+        entity_id: username,
+        changes: {
+          source: 'authenticated_change',
+          ldapUpdated: ldapOk.success,
+          ldapSkipped: ldapOk.error === 'dn-not-found',
+        },
+        source: 'api',
+        success: true,
+      })
+    } catch (auditErr) {
+      logger.warn('Failed to audit password change', { username, error: auditErr?.message || String(auditErr) })
+    }
 
     res.json({ success: true, message: 'Password changed successfully' })
   } catch (error) {
