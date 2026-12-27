@@ -2,9 +2,9 @@
 
 ## Project Overview
 
-Ogun Bridge is a centralized identity management and authorization hub for the Spectres Tailnet. It runs on **spectres** at ports 3331 (frontend) and 3333 (backend).
+Ogun Bridge is a centralized identity management and authorization hub for the Spectres Tailnet. It runs on **nexus** at ports 3331 (frontend) and 3333 (backend).
 
-**Don't try to find this on vision — it runs on spectres.**
+**Don't try to find this on vision — it runs on nexus.**
 
 ---
 
@@ -23,11 +23,11 @@ Ogun Bridge is a centralized identity management and authorization hub for the S
 
 | Component | Host | Port | Container | Status |
 |-----------|------|------|-----------|--------|
-| Frontend (React) | spectres | 3331 | ogun-bridge-frontend | ✅ Running (healthy) |
-| Backend (Express) | spectres | 3333 | ogun-bridge-backend | ✅ Running (healthy) |
+| Frontend (React) | nexus | 3331 | ogun-bridge-frontend | ✅ Running (healthy) |
+| Backend (Express) | nexus | 3333 | ogun-bridge-backend | ✅ Running (healthy) |
 | Database | external | 5432 | — | ✅ External PostgreSQL |
 
-URLs from neomoruri: `spectres:3331` / `spectres:3333`
+URLs from neomoruri: `nexus:3331` / `nexus:3333`
 
 ---
 
@@ -49,19 +49,19 @@ docker compose ps                 # Status
 | Integration | Connection | Notes |
 |-------------|-----------|-------|
 | Authentik | `auth.spectres.co.za` (OIDC + API) | SSO IdP |
-| 389 DS (LDAP) | `spectres:389` | User/group directory |
+| 389 DS (LDAP) | `nexus:389` | User/group directory |
 | PostgreSQL | External (env var) | Persistence |
-| Thoth ESU Gateway | `spectres:3010` | SMTP for emails |
-| Spectres Pantheon | `spectres:8764` | Consumer of `/api/authorize` |
-| Groove Payroll | `spectres:8888` | Consumer of `/api/authorize` |
+| Thoth ESU Gateway | `nexus:3010` | SMTP for emails |
+| Spectres Pantheon | `nexus:8764` | Consumer of `/api/authorize` |
+| Groove Payroll | `nexus:8888` | Consumer of `/api/authorize` |
 
 ---
 
 ## Architecture Summary
 
 ```
-Browser → spectres:3331 (React)
-           → spectres:3333 (Express API)
+Browser → nexus:3331 (React)
+           → nexus:3333 (Express API)
               → Authentik (OIDC + API)
               → 389 DS (LDAP)
               → PostgreSQL

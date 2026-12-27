@@ -255,7 +255,7 @@ async rotateRbacAppKey(slug, email) {
 - Add the confirmation `Dialog` near the other dialogs at the bottom: `DialogHeader/Title/Description`, an `<Input type="email" placeholder="developer@example.com" value={keyEmail} ...>` (empty allowed = no email), explanatory text "The current key stops working immediately. The new key can never be retrieved after you close this page.", `DialogFooter` with Cancel (`setKeyDialogOpen(false)`) and Confirm (`rotateKey.mutate({ slug, email: keyEmail || undefined })`, `disabled={rotateKey.isPending}`).
 - Keep the existing super-admin gate and Card/Dialog/Button/toast styling. Do not touch the Roles/Users/Mappings/Schema/Audit tabs.
 
-**Step 3 — Verify:** `cd frontend && npm run lint` and `npm run build` (both must exit 0). Then manually load `spectres:3331/roles/<slug>` (super-admin), confirm the old button is gone, the rotate dialog works, and the snippet renders with the correct app slug.
+**Step 3 — Verify:** `cd frontend && npm run lint` and `npm run build` (both must exit 0). Then manually load `nexus:3331/roles/<slug>` (super-admin), confirm the old button is gone, the rotate dialog works, and the snippet renders with the correct app slug.
 
 **Step 4 — Commit:** `git add frontend/src/services/api.js frontend/src/pages/AppRoleDetail.jsx && git commit -m "feat: rotate and send RBAC app API keys from app detail page"`.
 
@@ -276,8 +276,8 @@ Do not run `release.sh` unless all verification passes. Attempt the central chan
 1. `cd backend && npm test -- --run tests/api-key-email.test.js tests/rbac-key-rotation.test.js tests/startup-health.test.js tests/liveness.test.js` → 0 failures.
 2. `cd backend && npm test 2>&1 | tee /tmp/opencode/ogun-keyprov-full.log | tail -15` → new failures 0; known pre-existing 30 failures in `rbac-apps.test.js` plus the auth-middleware unhandled rejection may remain.
 3. `cd frontend && npm run lint && npm run build` → exit 0.
-4. `docker compose up -d --build backend frontend` from repo root; wait for `curl -fsS http://spectres:3333/health` to return `{"status":"healthy"}`.
-5. Confirm routes are mounted: `curl -s -o /dev/null -w '%{http_code}\n' http://spectres:3333/api/rbac/apps` → `401` (not `404`).
+4. `docker compose up -d --build backend frontend` from repo root; wait for `curl -fsS http://nexus:3333/health` to return `{"status":"healthy"}`.
+5. Confirm routes are mounted: `curl -s -o /dev/null -w '%{http_code}\n' http://nexus:3333/api/rbac/apps` → `401` (not `404`).
 6. In the UI, rotate a non-production test app's key with an email, confirm the one-time key appears, the toast reports the SMTP failure honestly (SMTP is currently down), and an `rbac_api_key_rotated` audit entry appears with `delivered: false` and no key. If a real key is rotated, notify the app owner out of band.
 
 **Completion claim requires:** fresh output from steps 1–5 in this message. If step 4 or 5 fails, do not claim completion — investigate with `docker logs --tail 100 ogun-bridge-backend`.
