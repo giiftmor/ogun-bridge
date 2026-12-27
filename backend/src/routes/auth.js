@@ -10,7 +10,7 @@ import { ldapClient } from '../services/ldapClient.js'
 import { authentikClient } from '../services/authentikClient.js'
 import { validatePassword } from './password.js'
 import { verifyIdToken } from '../services/jwtVerifier.js'
-import { sendPasswordResetEmail } from '../services/emailService.js'
+import { tempPassword, selfService, revokeSessions, clearTempMarker } from '../services/passwordFlows.js'
 import { createAuditLog } from '../services/auditService.js'
 import { AppError } from '../utils/AppError.js'
 
@@ -393,44 +393,36 @@ authRouter.post('/trigger-expiration-notifications', requireSuperAdmin, async (r
 // ── Generate temporary password (admin / password_manager) ──────────────
 
 authRouter.post('/generate-temp-password', requireRole('admin', 'password_manager'), protectPasswordOperation, async (req, res) => {
+  const { username } = req.body || {}
   try {
-    const { username } = req.body
     if (!username) throw new AppError('VALIDATION_ERROR', 'username is required')
 
-    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789!@#$%^&*'
-    let tempPassword = ''
-    for (let i = 0; i < 16; i++) {
-      tempPassword += chars.charAt(Math.floor(Math.random() * chars.length))
-    }
-
-    const ldapOk = await ldapClient.setUserPassword(username, tempPassword)
-    if (!ldapOk) throw new AppError('DEPENDENCY_FAILURE', 'Failed to set password in LDAP')
-
-    const akUser = await authentikClient.getUserByUsername(username)
-    if (akUser) {
-      await authentikClient.setPassword(akUser.pk, tempPassword).catch(err => {
-        logger.warn('Authentik password set failed during temp generation', { username, error: err.message })
+    const r = await tempPassword({ username, createdBy: req.user?.username })
+    if (!r.success) {
+      return res.status(502).json({
+        success: false,
+        emailSent: !!r.emailSent,
+        password: null,
+        username,
+        error: r.error || 'Failed to generate temporary password',
       })
     }
 
-    await createAuditLog({
-      action: 'password_temp_generated',
-      actor: req.user?.username || 'system',
-      entity_type: 'user',
-      entity_id: username,
-      changes: { generatedBy: req.user?.username },
-      source: 'api',
-      success: true,
-    })
-
     logger.info('Temporary password generated', { by: req.user?.username, for: username })
-    res.json({ success: true, username, tempPassword })
+    res.json({
+      success: true,
+      username,
+      tempPassword: r.password,
+      email: r.email,
+      emailSent: r.emailSent,
+      message: `Temporary password sent to ${r.email}`,
+    })
   } catch (error) {
     if (error instanceof AppError) {
       return res.status(error.status).json({ error: error.message, code: error.code, status: error.status })
     }
-    logger.error('Generate temp password error', { error: error.message })
-    res.status(500).json({ error: 'Failed to generate temporary password', code: 'INTERNAL_ERROR', status: 500 })
+    logger.error('Generate temp password failed', { username, error: error.message, code: error.code })
+    res.status(500).json({ error: 'Failed to generate temporary password', code: error.code || 'INTERNAL_ERROR', status: 500 })
   }
 })
 
@@ -516,7 +508,7 @@ authRouter.post('/reset-password', async (req, res) => {
     }
 
     const tokenResult = await pool.query(
-      `SELECT id, username, expires_at, used
+      `SELECT id, username, expires_at, used, kind
        FROM password_reset_tokens
        WHERE token = $1`,
       [token]
@@ -538,8 +530,8 @@ authRouter.post('/reset-password', async (req, res) => {
 
     // Update LDAP password
     const ldapOk = await ldapClient.setUserPassword(username, newPassword)
-    if (!ldapOk) {
-      throw new AppError('DEPENDENCY_FAILURE', 'Failed to update LDAP password')
+    if (!ldapOk.success && ldapOk.error !== 'dn-not-found') {
+      throw new AppError('DEPENDENCY_FAILURE', ldapOk.errorMessage || 'Failed to update LDAP password')
     }
 
     // Update Authentik password
@@ -566,15 +558,27 @@ authRouter.post('/reset-password', async (req, res) => {
       [hashed, username]
     )
 
-    await createAuditLog({
-      action: 'password_reset',
-      actor: username,
-      entity_type: 'user',
-      entity_id: username,
-      changes: { method: 'token_reset' },
-      source: 'api',
-      success: true,
-    })
+    await revokeSessions(username)
+    await clearTempMarker(username)
+
+    try {
+      await createAuditLog({
+        action: 'password_reset',
+        actor: username,
+        entity_type: 'user',
+        entity_id: username,
+        changes: {
+          method: 'token_reset',
+          kind: row.kind,
+          ldapUpdated: ldapOk.success,
+          ldapSkipped: ldapOk.error === 'dn-not-found',
+        },
+        source: 'api',
+        success: true,
+      })
+    } catch (auditErr) {
+      logger.warn('Failed to audit password reset', { username, error: auditErr?.message || String(auditErr) })
+    }
 
     res.json({ success: true, message: 'Password updated successfully' })
   } catch (error) {
@@ -589,43 +593,13 @@ authRouter.post('/reset-password', async (req, res) => {
 // ── Forgot Password ─────────────────────────────────────────────────────
 
 authRouter.post('/forgot-password', async (req, res) => {
+  const { username, email } = req.body || {}
   try {
-    const { username, email } = req.body
-
-    let userResult
-    if (username) {
-      userResult = await pool.query('SELECT id, username, email FROM auth_users WHERE username = $1', [username])
-    } else if (email) {
-      userResult = await pool.query('SELECT id, username, email FROM auth_users WHERE email = $1', [email])
-    } else {
-      return res.status(400).json({ error: 'Username or email is required' })
-    }
-
-    // Always return success to prevent user enumeration
-    if (userResult.rows.length === 0) {
-      return res.json({ success: true, message: 'If the user exists, a reset email has been sent' })
-    }
-
-    const user = userResult.rows[0]
-    const resetToken = crypto.randomBytes(32).toString('hex')
-
-    await pool.query('DELETE FROM password_reset_tokens WHERE username = $1', [user.username])
-    await pool.query(
-      `INSERT INTO password_reset_tokens (username, token, expires_at) VALUES ($1, $2, NOW() + INTERVAL '24 hours')`,
-      [user.username, resetToken]
-    )
-
-    const aUser = await authentikClient.getUserByUsername(user.username)
-    const sendTo = aUser?.email || user.email
-    if (sendTo) {
-      await sendPasswordResetEmail(sendTo, user.username, resetToken)
-    }
-
-    res.json({ success: true, message: 'If the user exists, a reset email has been sent' })
+    await selfService({ usernameOrEmail: username || email })
   } catch (error) {
     logger.error('Forgot password error', { error: error.message })
-    res.json({ success: true, message: 'If the user exists, a reset email has been sent' })
   }
+  return res.json({ success: true, message: 'If the user exists, a reset email has been sent' })
 })
 
 // ── Change Password (authenticated) ─────────────────────────────────────
@@ -662,8 +636,8 @@ authRouter.post('/change-password', async (req, res) => {
 
     // Update LDAP password
     const ldapOk = await ldapClient.setUserPassword(username, newPassword)
-    if (!ldapOk) {
-      throw new AppError('DEPENDENCY_FAILURE', 'Failed to update password')
+    if (!ldapOk.success && ldapOk.error !== 'dn-not-found') {
+      throw new AppError('DEPENDENCY_FAILURE', ldapOk.errorMessage || 'Failed to update password')
     }
 
     // Update Authentik password
@@ -676,6 +650,8 @@ authRouter.post('/change-password', async (req, res) => {
       logger.warn('Authentik password update failed during change:', authErr.message)
     }
 
+    await clearTempMarker(username)
+
     // Update local password hash
     const bcrypt = await import('bcryptjs')
     const hashed = await bcrypt.default.hash(newPassword, 12)
@@ -683,6 +659,24 @@ authRouter.post('/change-password', async (req, res) => {
       'UPDATE auth_users SET password_hash = $1 WHERE username = $2',
       [hashed, username]
     )
+
+    try {
+      await createAuditLog({
+        action: 'password_change',
+        actor: username,
+        entity_type: 'user',
+        entity_id: username,
+        changes: {
+          source: 'authenticated_change',
+          ldapUpdated: ldapOk.success,
+          ldapSkipped: ldapOk.error === 'dn-not-found',
+        },
+        source: 'api',
+        success: true,
+      })
+    } catch (auditErr) {
+      logger.warn('Failed to audit password change', { username, error: auditErr?.message || String(auditErr) })
+    }
 
     res.json({ success: true, message: 'Password changed successfully' })
   } catch (error) {
@@ -697,40 +691,11 @@ authRouter.post('/change-password', async (req, res) => {
 // ── Resend Reset Token ──────────────────────────────────────────────────
 
 authRouter.post('/resend-reset-token', async (req, res) => {
+  const { username, email } = req.body || {}
   try {
-    const { username, email } = req.body
-
-    let userResult
-    if (username) {
-      userResult = await pool.query('SELECT id, username, email FROM auth_users WHERE username = $1', [username])
-    } else if (email) {
-      userResult = await pool.query('SELECT id, username, email FROM auth_users WHERE email = $1', [email])
-    } else {
-      return res.status(400).json({ error: 'Username or email is required' })
-    }
-
-    if (userResult.rows.length === 0) {
-      return res.json({ success: true, message: 'If the user exists, a new reset email has been sent' })
-    }
-
-    const user = userResult.rows[0]
-    const resetToken = crypto.randomBytes(32).toString('hex')
-
-    await pool.query('DELETE FROM password_reset_tokens WHERE username = $1', [user.username])
-    await pool.query(
-      `INSERT INTO password_reset_tokens (username, token, expires_at) VALUES ($1, $2, NOW() + INTERVAL '24 hours')`,
-      [user.username, resetToken]
-    )
-
-    const aUser = await authentikClient.getUserByUsername(user.username)
-    const sendTo = aUser?.email || user.email
-    if (sendTo) {
-      await sendPasswordResetEmail(sendTo, user.username, resetToken)
-    }
-
-    res.json({ success: true, message: 'If the user exists, a new reset email has been sent' })
+    await selfService({ usernameOrEmail: username || email })
   } catch (error) {
     logger.error('Resend token error', { error: error.message })
-    res.json({ success: true, message: 'If the user exists, a new reset email has been sent' })
   }
+  return res.json({ success: true, message: 'If the user exists, a reset email has been sent' })
 })

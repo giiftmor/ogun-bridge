@@ -110,9 +110,11 @@ export async function deleteSession(token) {
 
 export async function deleteUserSessions(userId) {
   try {
-    await pool.query('DELETE FROM auth_sessions WHERE user_id = $1', [userId])
+    const result = await pool.query('DELETE FROM auth_sessions WHERE user_id = $1', [userId])
+    return result.rowCount || 0
   } catch (error) {
     logger.error('User sessions deletion error', { error: error.message })
+    return 0
   }
 }
 

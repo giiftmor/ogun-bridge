@@ -69,6 +69,37 @@ export class AuthentikClient {
     return data.results || []
   }
 
+  // Authentik paginates by page number: `pagination.next` is the next page
+  // number (0 = no next page); there is no top-level `next` URI. Fall back
+  // to an absolute DRF-style `next` URI when present. Returns every user.
+  async getAllUsers() {
+    const allResults = []
+    const seen = new Set()
+    let page = 1
+    let nextEndpoint = '/api/v3/core/users/?page_size=200&page=1'
+
+    while (nextEndpoint && !seen.has(nextEndpoint)) {
+      seen.add(nextEndpoint)
+      const data = await this.request(nextEndpoint)
+      if (Array.isArray(data)) {
+        allResults.push(...data)
+        break
+      }
+      if (data.results) allResults.push(...data.results)
+      const p = data.pagination
+      if (p && typeof p.next === 'number' && p.next > page) {
+        page = p.next
+        nextEndpoint = `/api/v3/core/users/?page_size=200&page=${page}`
+      } else if (typeof data.next === 'string' && data.next) {
+        nextEndpoint = data.next.replace(/^https?:\/\/[^/]+/, '') // older DRF-style absolute URI
+      } else {
+        nextEndpoint = null
+      }
+    }
+
+    return allResults
+  }
+
   async getUser(userId) {
     return this.request('/api/v3/core/users/' + userId + '/')
   }
@@ -92,6 +123,42 @@ export class AuthentikClient {
       method: 'POST',
       body: JSON.stringify({ password }),
     })
+  }
+
+  // Page through the full listing first, collecting every uuid, then delete.
+  // Deleting while paging by offset would shift subsequent pages.
+  // Returns { revoked, failed }; individual delete failures do not throw,
+  // a listing failure does.
+  async revokeUserSessions(userPk) {
+    const uuids = []
+    let nextEndpoint = '/api/v3/core/authenticated_sessions/?user=' + encodeURIComponent(userPk)
+    while (nextEndpoint) {
+      const data = await this.request(nextEndpoint)
+      if (Array.isArray(data)) {
+        for (const session of data) {
+          if (session?.uuid) uuids.push(session.uuid)
+        }
+        break
+      }
+      for (const session of data?.results || []) {
+        if (session?.uuid) uuids.push(session.uuid)
+      }
+      nextEndpoint = data?.next || null
+    }
+
+    let revoked = 0
+    let failed = 0
+    for (const uuid of uuids) {
+      try {
+        await this.request('/api/v3/core/authenticated_sessions/' + uuid + '/', {
+          method: 'DELETE',
+        })
+        revoked++
+      } catch {
+        failed++
+      }
+    }
+    return { revoked, failed }
   }
 
   async getUserByUsername(username) {

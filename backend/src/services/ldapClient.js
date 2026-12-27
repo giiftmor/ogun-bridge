@@ -2,14 +2,7 @@ import { Client, Attribute, Change } from 'ldapts'
 import crypto from 'crypto'
 import { logger } from '../utils/logger.js'
 import { getServiceConfig, SERVICE_LDAP } from '../services/config.js'
-
-function hashPasswordLDAP(password) {
-  const salt = crypto.randomBytes(8)
-  const hash = crypto.createHash('sha1').update(Buffer.concat([Buffer.from(password), salt])).digest()
-  const saltedHash = Buffer.concat([hash, salt])
-  const encoded = saltedHash.toString('base64')
-  return '{SSHA}' + encoded
-}
+import { hashPasswordLDAP } from '../lib/ldapPassword.js'
 
 function escapeLDAPFilterValue(value) {
   if (!value) return ''
@@ -97,6 +90,40 @@ export class LDAPClient {
     try {
       const baseDN = await this.getBaseDN()
       const userDN = 'uid=' + escapeLDAPDNValue(username) + ',ou=people,' + baseDN
+      
+      // Check that the DN exists before attempting to modify. Only a genuine
+      // "no such object" from the directory means the entry is missing; any other
+      // search failure must not be reported as a missing entry (that would let a
+      // transient LDAP error look like "user is Authentik-only").
+      let exists = false
+      try {
+        const { searchEntries } = await this.client.search(userDN, {
+          scope: 'base',
+          filter: '(objectClass=*)',
+          attributes: ['1.1'],
+        })
+        exists = searchEntries.length > 0
+      } catch (error) {
+        const errMsg = error?.message || String(error)
+        const isNoSuchObject =
+          error?.name === 'NoSuchObjectError' ||
+          error?.code === 32 ||
+          errMsg.includes('No such object')
+        if (!isNoSuchObject) {
+          logger.error('LDAP search failed for ' + username + ': ' + errMsg)
+          return {
+            success: false,
+            error: 'ldap-search-failed',
+            errorMessage: 'LDAP search failed for ' + username + ': ' + errMsg,
+          }
+        }
+        exists = false
+      }
+      if (!exists) {
+        logger.warn('LDAP entry not found for ' + username + ': ' + userDN)
+        return { success: false, error: 'dn-not-found', errorMessage: 'LDAP user entry not found: ' + username }
+      }
+      
       const hashedPassword = hashPasswordLDAP(newPassword)
       
       await this.client.modify(userDN, [
@@ -110,10 +137,17 @@ export class LDAPClient {
       ])
       
       logger.info('Password set for LDAP user: ' + username + ' (SSHA)')
-      return true
+      return { success: true, error: null, errorMessage: null }
     } catch (error) {
-      logger.error('Failed to set LDAP password for ' + username + ':', error.message)
-      return false
+      const errMsg = error.message || String(error)
+      let errorCode = 'ldap-write-failed'
+      if (errMsg.includes('Connection timeout') || errMsg.includes('connect ECONNREFUSED')) {
+        errorCode = 'connection-failed'
+      } else if (errMsg.includes('Invalid credentials') || errMsg.includes('SSHA mismatch')) {
+        errorCode = 'ssha-mismatch'
+      }
+      logger.error('Failed to set LDAP password for ' + username + ': ' + errMsg)
+      return { success: false, error: errorCode, errorMessage: 'Failed to set password in LDAP: ' + errMsg }
     }
   }
 

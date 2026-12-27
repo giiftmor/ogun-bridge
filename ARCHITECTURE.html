@@ -250,7 +250,7 @@
 
 <header>
   <h1>ogun bridge — <span>auth / authZ architecture</span></h1>
-  <div class="subtitle">Complete authentication and authorization flow analysis across Authentik, Ogun Bridge, Spectres Pantheon, Groove Payroll, and Thoth ESU Gateway</div>
+  <div class="subtitle">Complete authentication and authorization flow analysis across Authentik, Ogun Bridge, Pantheon Hub, Groove Payroll, and Thoth ESU Gateway</div>
   <div class="tags">
     <span class="tag feature">architecture</span>
     <span class="tag gap">10 gaps</span>
@@ -283,7 +283,7 @@
 
 <section id="overview">
   <h2>1. System Overview</h2>
-  <p>Ogun Bridge is a centralized identity management and authorization hub. It mediates authentication and authorization between <strong>Authentik</strong> (the SSO/IdP), <strong>389 Directory Server</strong> (LDAP user store), and consuming applications (Spectres Pantheon, Groove Payroll, Thoth ESU Gateway).</p>
+  <p>Ogun Bridge is a centralized identity management and authorization hub. It mediates authentication and authorization between <strong>Authentik</strong> (the SSO/IdP), <strong>389 Directory Server</strong> (LDAP user store), and consuming applications (Pantheon Hub, Groove Payroll, Thoth ESU Gateway).</p>
 
   <div class="diagram">
                      ┌──────────────────────────────────────────────────────┐
@@ -496,7 +496,7 @@ Request → rate-limit(100/min) → helmet(CSP) → authenticate → route
   <table>
     <tr><th>App</th><th>Slug</th><th>Access Group</th><th>Role Claim</th><th>Auth Method</th><th>Port</th></tr>
     <tr><td><strong>Ogun Bridge</strong> (itself)</td><td><code>ogun</code></td><td><code>ogun-bridge</code></td><td><code>ogun</code> (Authentik scope)</td><td>OIDC + session</td><td>3333</td></tr>
-    <tr><td><strong>Spectres Pantheon</strong></td><td><code>spectres</code></td><td><code>spectres-pantheon</code></td><td>N/A</td><td><code>X-Api-Key</code></td><td>8764</td></tr>
+    <tr><td><strong>Pantheon Hub</strong></td><td><code>spectres</code></td><td><code>spectres-pantheon</code></td><td>N/A</td><td><code>X-Api-Key</code></td><td>8764</td></tr>
     <tr><td><strong>Groove Payroll</strong></td><td><code>groove</code></td><td><code>groove-payroll</code></td><td>N/A</td><td><code>X-Api-Key</code></td><td>8888</td></tr>
     <tr><td><strong>Thoth ESU Gateway</strong></td><td><code>thoth</code></td><td><code>thoth-esu-gateway</code></td><td>N/A</td><td><code>X-Api-Key</code></td><td>3010</td></tr>
   </table>

@@ -6,6 +6,10 @@ services:
       dockerfile: Dockerfile
     container_name: ogun-bridge-backend
     restart: unless-stopped
+    # Force IPv4 DNS — auth.spectres.co.za otherwise resolves to 0 IPv4 and
+    # 48 IPv6 (fe80::) addresses, causing AggregateError EINVAL on fetch().
+    dns:
+      - 1.1.1.1
     ports:
       - "3333:3333"
     environment:
@@ -80,6 +84,8 @@ services:
         VITE_WS_URL: /socket.io
     container_name: ogun-bridge-frontend
     restart: unless-stopped
+    dns:
+      - 1.1.1.1
     ports:
       - "3331:3331"
     depends_on:

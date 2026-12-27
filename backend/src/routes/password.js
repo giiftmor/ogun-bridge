@@ -8,6 +8,7 @@ import { createAuditLog, getAuditLogs } from '../services/auditService.js'
 import { ensureUserProfile, updateUserProfile, getUserProfile } from '../services/userProfileService.js'
 import { AppError } from '../utils/AppError.js'
 import { authenticate, requireRole, protectPasswordOperation } from '../middleware/auth.js'
+import { clearTempMarker } from '../services/passwordFlows.js'
 
 export const passwordRouter = express.Router()
 
@@ -120,7 +121,7 @@ passwordRouter.post('/sync/:username', requireRole('admin', 'password_manager'),
     // 1. Set password in LDAP
     const ldapResult = await ldapClient.setUserPassword(username, password)
     
-    if (!ldapResult) {
+    if (!ldapResult.success) {
       await createAuditLog({
         action: 'password_sync_failed',
         actor: 'api',
@@ -129,9 +130,9 @@ passwordRouter.post('/sync/:username', requireRole('admin', 'password_manager'),
         changes: { target: 'ldap', success: false },
         source: 'api',
         success: false,
-        error_message: 'Failed to set password in LDAP',
+        error_message: ldapResult.errorMessage || 'Failed to set password in LDAP',
       })
-      throw new AppError('DEPENDENCY_FAILURE', 'Failed to set password in LDAP')
+      throw new AppError('DEPENDENCY_FAILURE', ldapResult.errorMessage || 'Failed to set password in LDAP')
     }
     
     addLogToCache({
@@ -189,6 +190,8 @@ passwordRouter.post('/sync/:username', requireRole('admin', 'password_manager'),
       }
     }
     
+    await clearTempMarker(username)
+
     // Create audit log entry
     await createAuditLog({
       action: 'password_synced',
@@ -218,21 +221,34 @@ passwordRouter.post('/sync/:username', requireRole('admin', 'password_manager'),
     })
   } catch (error) {
     if (error instanceof AppError) {
+      let cause = error.code === 'DEPENDENCY_FAILURE' ? 'LDAP connection failed' :
+                    error.message.includes('DN') ? 'LDAP DN lookup error' :
+                    error.message.includes('hash') ? 'LDAP password hash mismatch' :
+                    error.message.includes('verify') ? 'LDAP password verification failed' :
+                    error.message.includes('timeout') ? 'LDAP connection timeout' :
+                    error.message.includes('authentication') ? 'LDAP bind authentication failed' :
+                    error.message.includes('not found') ? 'LDAP DN not found' : 'Unexpected LDAP error';
       addLogToCache({
         timestamp: new Date().toISOString(),
         level: 'error',
-        message: `[PASSWORD-SYNC] Error: ${error.message}`,
-        context: { error: error.message }
+        message: `[PASSWORD-SYNC] Error: ${error.message} (${cause})`,
+        context: { error: error.message, cause, username }
       })
       return res.status(error.status).json({ error: error.message, code: error.code, status: error.status })
     }
-    addLogToCache({
-      timestamp: new Date().toISOString(),
-      level: 'error',
-      message: `[PASSWORD-SYNC] Error: ${error.message}`,
-      context: { error: error.message }
+
+    const cause = error.code === 'DEPENDENCY_FAILURE' ? 'LDAP connection failed' :
+                  error.message.includes('DN') ? 'LDAP DN lookup error' :
+                  error.message.includes('hash') ? 'LDAP password hash mismatch' :
+                  error.message.includes('verify') ? 'LDAP password verification failed' :
+                  error.message.includes('timeout') ? 'LDAP connection timeout' :
+                  error.message.includes('authentication') ? 'LDAP bind authentication failed' :
+                  error.message.includes('not found') ? 'LDAP DN not found' : 'Unexpected LDAP error';
+    res.status(500).json({
+      error: `Failed to sync password for ${username}${error.code === 'DEPENDENCY_FAILURE' ? `: ${cause}` : ''}`,
+      code: error.code || 'INTERNAL_ERROR',
+      status: 500,
     })
-    res.status(500).json({ error: 'Failed to sync password', code: 'INTERNAL_ERROR', status: 500 })
   }
 })
 
@@ -280,7 +296,7 @@ passwordRouter.post('/change', async (req, res) => {
     // Set new password in LDAP
     const ldapResult = await ldapClient.setUserPassword(username, newPassword)
     
-    if (!ldapResult) {
+    if (!ldapResult.success) {
       await createAuditLog({
         action: 'password_change_failed',
         actor: username,
@@ -289,9 +305,9 @@ passwordRouter.post('/change', async (req, res) => {
         changes: { target: 'ldap', success: false },
         source: 'self_service',
         success: false,
-        error_message: 'Failed to set password in LDAP',
+        error_message: ldapResult.errorMessage || 'Failed to set password in LDAP',
       })
-      throw new AppError('DEPENDENCY_FAILURE', 'Failed to set new password in LDAP')
+      throw new AppError('DEPENDENCY_FAILURE', ldapResult.errorMessage || 'Failed to set new password in LDAP')
     }
     
     // Update in Authentik
@@ -307,6 +323,8 @@ passwordRouter.post('/change', async (req, res) => {
       }
     }
     
+    await clearTempMarker(username)
+
     await createAuditLog({
       action: 'password_changed',
       actor: username,

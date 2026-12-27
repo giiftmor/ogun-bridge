@@ -51,8 +51,8 @@ async function migrate() {
 
       console.log(`  Setting password in LDAP...`)
       const ldapOk = await ldapClient.setUserPassword(user.username, newPassword)
-      if (!ldapOk) {
-        throw new Error('LDAP setUserPassword returned false')
+      if (!ldapOk.success) {
+        throw new Error(ldapOk.errorMessage || 'LDAP setUserPassword failed')
       }
 
       console.log(`  Verifying password in LDAP...`)

@@ -470,6 +470,8 @@ CREATE TABLE IF NOT EXISTS password_reset_tokens (
 ALTER TABLE password_reset_tokens ADD COLUMN IF NOT EXISTS used_at TIMESTAMP;
 ALTER TABLE user_profiles ADD COLUMN IF NOT EXISTS email_invite_sent BOOLEAN DEFAULT false;
 ALTER TABLE user_profiles ADD COLUMN IF NOT EXISTS email_invite_sent_at TIMESTAMP;
+ALTER TABLE password_reset_tokens ADD COLUMN IF NOT EXISTS kind VARCHAR(32) DEFAULT 'invite';
+ALTER TABLE password_reset_tokens ADD COLUMN IF NOT EXISTS created_by VARCHAR(255);
 
 CREATE INDEX IF NOT EXISTS idx_password_reset_tokens_token ON password_reset_tokens(token);
 CREATE INDEX IF NOT EXISTS idx_password_reset_tokens_expires ON password_reset_tokens(expires_at);
@@ -748,7 +750,7 @@ async function initializeTables() {
       await pool.query(`
         INSERT INTO apps (name, slug, display_name, api_key, webhook_secret, claim_name, authentik_slug, access_group, schema_endpoint, is_active) VALUES
         ('Groove Payroll', 'groove', 'Groove Payroll', $1, $5, 'groove_role', 'groove-payroll', 'groove-payroll', 'http://groove:5005/api/rbac/schema', true),
-        ('Spectres Pantheon', 'spectres', 'Spectres Pantheon', $2, $6, 'spectre_role', 'spectres-pantheon', 'spectres-pantheon', 'http://100.96.233.80:8764/api/schema', true),
+        ('Pantheon Hub', 'spectres', 'Pantheon Hub', $2, $6, 'spectre_role', 'spectres-pantheon', 'spectres-pantheon', 'http://100.96.233.80:8764/api/schema', true),
         ('Thoth ESU Gateway', 'thoth', 'Thoth ESU Gateway', $3, $7, 'thoth_role', 'thoth-esu-gateway', 'thoth-esu-gateway', 'http://api:3010/api/rbac/schema', true),
         ('Ogun Bridge', 'ogun', 'Ogun Bridge', $4, $8, 'ogun_role', 'ogun-bridge', 'ogun-bridge', null, true)
         ON CONFLICT (slug) DO NOTHING

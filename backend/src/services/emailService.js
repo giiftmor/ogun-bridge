@@ -152,7 +152,37 @@ export async function sendApiKeyEmail({ to, appName, slug, rawKey, actor }) {
   }
 }
 
-export async function sendPasswordCreationEmail(to, username, name, token = null, altEmail = null, services = []) {
+// Copy variants for the create-password email, selected by the token kind
+const PASSWORD_CREATION_COPY = {
+  invite: {
+    subject: 'Your Spectres account is ready',
+    heading: 'Welcome to Spectres. An account has been created for you.',
+    button: 'Create Your Password',
+    textCta: 'create your password',
+  },
+  force_reset: {
+    subject: 'Set a new Spectres password',
+    heading: 'Your password has been reset. Choose a new one to continue.',
+    button: 'Choose a New Password',
+    textCta: 'choose a new password',
+  },
+  self_service: {
+    subject: 'Set a new Spectres password',
+    heading: 'We received a request to reset your password.',
+    button: 'Choose a New Password',
+    textCta: 'choose a new password',
+  },
+  temp: {
+    subject: 'Your temporary Spectres password',
+    heading: 'A temporary password was issued for your account. Set a permanent one now.',
+    button: 'Set a Permanent Password',
+    textCta: 'set a permanent password',
+  },
+}
+
+export async function sendPasswordCreationEmail(to, username, name, token = null, altEmail = null, services = [], options = {}) {
+  const copy = PASSWORD_CREATION_COPY[options.kind || 'invite'] || PASSWORD_CREATION_COPY.invite
+
   const config = await getMailConfig()
   const transporter = await createTransporterFromConfig(config)
   
@@ -179,14 +209,14 @@ export async function sendPasswordCreationEmail(to, username, name, token = null
   '<meta charset="utf-8">' +
   '<meta name="viewport" content="width=device-width, initial-scale=1.0">' +
 '</head>' +
-'<body style="font-family: -apple-system, BlinkMacSystemFont, \'Segoe UI\', Roboto, Helvetica, Arial, sans-serif; line-height: 1.6; color: #1a1a1a; max-width: 600px; margin: 0 auto; padding: 20px; background: #f5f5f5;">' +
+'<body style="font-family: \'Inter\', -apple-system, BlinkMacSystemFont, \'Segoe UI\', Roboto, Helvetica, Arial, sans-serif; line-height: 1.6; color: #1a1a1a; max-width: 600px; margin: 0 auto; padding: 20px; background: #f5f5f5;">' +
   '<div style="background: #1a1a1a; padding: 25px 30px; border-radius: 10px 10px 0 0; text-align: center;">' +
     '<img src="' + logoUrl + '" alt="Spectres" style="height: 50px; display: block; margin: 0 auto;">' +
   '</div>' +
   '<div style="background: #ffffff; padding: 30px; border-radius: 0 0 10px 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">' +
     '<p>Hi ' + escapeHtml(name || username) + ',</p>' +
-    '<p>Welcome to Spectres. An account has been created for you on our systems.</p>' +
-    '<div style="background: #f8f8f8; padding: 20px; border-radius: 8px; margin: 20px 0; border-left: 3px solid #667eea;">' +
+    '<p>' + escapeHtml(copy.heading) + '</p>' +
+    '<div style="background: #f8f8f8; padding: 20px; border-radius: 8px; margin: 20px 0; border-left: 3px solid #C3125C;">' +
       '<p style="margin: 0 0 10px 0;"><strong>Your Account Details:</strong></p>' +
       '<p style="margin: 5px 0;"><strong>Username:</strong> ' + escapeHtml(username) + '</p>' +
       '<p style="margin: 5px 0;"><strong>Email:</strong> ' + escapeHtml(to) + '</p>' +
@@ -194,7 +224,7 @@ export async function sendPasswordCreationEmail(to, username, name, token = null
     '<p style="margin-bottom: 10px;"><strong>Services you will have access to:</strong></p>' +
     serviceCardsHtml +
     '<div style="text-align: center; margin: 30px 0;">' +
-      '<a href="' + createPasswordUrl + '" style="background: #1a1a1a; color: #ffffff; padding: 12px 30px; text-decoration: none; border-radius: 4px; font-weight: bold; display: inline-block;">Create Your Password</a>' +
+      '<a href="' + createPasswordUrl + '" style="background: #C3125C; color: #ffffff; padding: 12px 30px; text-decoration: none; border-radius: 4px; font-weight: bold; display: inline-block;">' + escapeHtml(copy.button) + '</a>' +
     '</div>' +
     '<p style="font-size: 14px; color: #666;">' +
       'If the button doesn\'t work, copy and paste this link into your browser:<br>' +
@@ -212,7 +242,7 @@ export async function sendPasswordCreationEmail(to, username, name, token = null
 '</html>'
 
   const textContent = 'Hi ' + (name || username) + ',\n\n' +
-    'Welcome to Spectres. An account has been created for you on our systems.\n\n' +
+    copy.heading + '\n\n' +
     'Your Account Details:\n' +
     '- Username: ' + username + '\n' +
     '- Email: ' + to + '\n\n' +
@@ -220,14 +250,14 @@ export async function sendPasswordCreationEmail(to, username, name, token = null
     '- Email: webmail.spectres.co.za\n' +
     '- Media Server: jellyfin.spectres.co.za\n' +
     '- Cloud Storage: nc.spectres.co.za\n\n' +
-    'Go to ' + createPasswordUrl + ' to create your password.\n\n' +
+    'Go to ' + createPasswordUrl + ' to ' + copy.textCta + '.\n\n' +
     'If you didn\'t request this email, please contact your system administrator.\n'
 
   try {
     const info = await transporter.sendMail({
       from: '"' + fromName + '" <' + fromAddress + '>',
       to: to,
-      subject: 'Welcome to Spectres',
+      subject: copy.subject,
       text: textContent,
       html: htmlContent,
     })
@@ -243,181 +273,6 @@ export async function sendPasswordCreationEmail(to, username, name, token = null
       error: error.message, 
       to,
       username 
-    })
-    return { success: false, error: error.message }
-  }
-}
-
-export async function sendBulkPasswordEmails(users) {
-  const results = []
-  let successCount = 0
-  let failCount = 0
-
-  for (const user of users) {
-    const result = await sendPasswordCreationEmail(
-      user.email,
-      user.username,
-      user.name,
-      null,
-      user.altEmail
-    )
-
-    if (result.success) {
-      successCount++
-    } else {
-      failCount++
-    }
-    
-    results.push({
-      username: user.username,
-      ...result
-    })
-  }
-  
-  logger.info('Bulk password email batch complete', { 
-    total: users.length, 
-    success: successCount, 
-    failed: failCount 
-  })
-  
-  return results
-}
-
-export async function sendPasswordResetEmail(to, username, resetToken, options = {}) {
-  const config = await getMailConfig()
-  const transporter = await createTransporterFromConfig(config)
-  
-  if (!transporter) {
-    logger.warn('SMTP not configured - skipping password reset email')
-    return { success: false, error: 'SMTP not configured' }
-  }
-
-  const fromName = config.fromName || 'Spectres'
-  const fromAddress = config.fromAddress || 'noreply@spectres.co.za'
-  const appUrl = process.env.APP_URL || 'https://ogun.spectres.co.za'
-  const logoUrl = appUrl + '/spectres-logo.png'
-
-  const isTempPassword = options.temporaryPassword && options.isInvitation
-
-  let subject
-  let htmlContent
-  let textContent
-
-  if (isTempPassword) {
-    subject = 'Your Temporary Password - Spectres'
-    const tempPassword = options.temporaryPassword
-
-    htmlContent = '<!DOCTYPE html>' +
-'<html>' +
-'<head>' +
-  '<meta charset="utf-8">' +
-  '<meta name="viewport" content="width=device-width, initial-scale=1.0">' +
-'</head>' +
-'<body style="font-family: -apple-system, BlinkMacSystemFont, \'Segoe UI\', Roboto, Helvetica, Arial, sans-serif; line-height: 1.6; color: #1a1a1a; max-width: 600px; margin: 0 auto; padding: 20px; background: #f5f5f5;">' +
-  '<div style="background: #1a1a1a; padding: 25px 30px; border-radius: 10px 10px 0 0; text-align: center;">' +
-    '<img src="' + logoUrl + '" alt="Spectres" style="height: 50px; display: block; margin: 0 auto;">' +
-  '</div>' +
-  '<div style="background: #ffffff; padding: 30px; border-radius: 0 0 10px 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">' +
-    '<p>Hello ' + escapeHtml(username) + ',</p>' +
-    '<p>Your Spectres account has been created. Here is your temporary password:</p>' +
-    '<div style="background: #f8f8f8; padding: 20px; border-radius: 8px; margin: 20px 0; border-left: 3px solid #667eea; text-align: center; font-family: monospace; font-size: 18px; letter-spacing: 2px;">' +
-      tempPassword +
-    '</div>' +
-    '<p style="color: #dc2626; font-weight: bold;">You must change your password on first login.</p>' +
-    '<div style="text-align: center; margin: 30px 0;">' +
-      '<a href="' + appUrl + '/self-service-password" style="display: inline-block; background: #1a1a1a; color: white; padding: 14px 28px; text-decoration: none; border-radius: 4px; font-weight: 600;">Change Password</a>' +
-    '</div>' +
-    '<p style="font-size: 14px; color: #666;">' +
-      'Go to the link above and use your temporary password to log in. You will be prompted to create a new password.' +
-    '</p>' +
-    '<hr style="border: none; border-top: 1px solid #e0e0e0; margin: 20px 0;">' +
-    '<p style="font-size: 12px; color: #999;">' +
-      'If you didn\'t request this account, please contact your system administrator.' +
-    '</p>' +
-  '</div>' +
-  '<div style="text-align: center; padding: 20px; color: #999; font-size: 12px;">' +
-    '<p>© 2026 Spectres - All rights reserved</p>' +
-  '</div>' +
-'</body>' +
-'</html>'
-
-    textContent = 'Your Account Has Been Created\n\n' +
-      'Hello ' + escapeHtml(username) + ',\n\n' +
-      'Your Spectres account has been created. Here is your temporary password:\n\n' +
-      tempPassword + '\n\n' +
-      'You must change your password on first login.\n\n' +
-      'Go to: ' + appUrl + '/self-service-password\n\n' +
-      'If you didn\'t request this account, please contact your system administrator.\n'
-  } else {
-    subject = 'Reset Your Spectres Password'
-    const resetUrl = appUrl + '/reset-password/' + resetToken
-
-    htmlContent = '<!DOCTYPE html>' +
-'<html>' +
-'<head>' +
-  '<meta charset="utf-8">' +
-  '<meta name="viewport" content="width=device-width, initial-scale=1.0">' +
-'</head>' +
-'<body style="font-family: -apple-system, BlinkMacSystemFont, \'Segoe UI\', Roboto, sans-serif; line-height: 1.6; color: #1a1a1a; max-width: 600px; margin: 0 auto; padding: 20px; background: #f5f5f5;">' +
-  '<div style="background: #1a1a1a; padding: 25px 30px; border-radius: 10px 10px 0 0; text-align: center;">' +
-    '<img src="' + logoUrl + '" alt="Spectres" style="height: 50px; display: block; margin: 0 auto;">' +
-  '</div>' +
-  '<div style="background: #ffffff; padding: 30px; border-radius: 0 0 10px 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">' +
-    '<p>Hello ' + escapeHtml(username) + ',</p>' +
-    '<p>We received a request to reset your Spectres password. Click the button below to create a new password:</p>' +
-    '<div style="text-align: center; margin: 30px 0;">' +
-      '<a href="' + resetUrl + '" style="display: inline-block; background: #1a1a1a; color: white; padding: 14px 28px; text-decoration: none; border-radius: 4px; font-weight: 600;">Reset Password</a>' +
-    '</div>' +
-    '<p style="font-size: 14px; color: #666;">' +
-      'This link will expire in 1 hour.<br>' +
-      'If you didn\'t request a password reset, please ignore this email.' +
-    '</p>' +
-    '<hr style="border: none; border-top: 1px solid #e0e0e0; margin: 20px 0;">' +
-    '<p style="font-size: 12px; color: #999;">' +
-      'If the button doesn\'t work, copy and paste this link into your browser:<br>' +
-      '<a href="' + resetUrl + '" style="color: #667eea;">' + resetUrl + '</a>' +
-    '</p>' +
-  '</div>' +
-  '<div style="text-align: center; padding: 20px; color: #999; font-size: 12px;">' +
-    '<p>© 2026 Spectres - All rights reserved</p>' +
-  '</div>' +
-'</body>' +
-'</html>'
-
-    textContent = 'Password Reset Request\n\n' +
-      'Hello ' + escapeHtml(username) + ',\n\n' +
-      'We received a request to reset your Spectres password. Copy and paste this link into your browser:\n\n' +
-      resetUrl + '\n\n' +
-      'This link will expire in 1 hour.\n\n' +
-      'If you didn\'t request a password reset, please ignore this email.\n'
-  }
-
-  try {
-    logger.info('Sending password email', { 
-      to, 
-      username,
-      isTempPassword: isTempPassword || false
-    })
-
-    const info = await transporter.sendMail({
-      from: '"' + fromName + '" <' + fromAddress + '>',
-      to: to,
-      subject: subject,
-      text: textContent,
-      html: htmlContent,
-    })
-
-    logger.info('Password reset email sent', { 
-      to, 
-      messageId: info.messageId,
-      username 
-    })
-    return { success: true, messageId: info.messageId }
-  } catch (error) {
-    logger.error('Failed to send password reset email', {
-      error: error.message,
-      to,
-      username
     })
     return { success: false, error: error.message }
   }
