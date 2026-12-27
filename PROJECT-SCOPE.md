@@ -2,7 +2,7 @@
 
 ## Overview
 
-Ogun Bridge is a centralized identity management and authorization hub for the Spectres Tailnet. It synchronizes users and groups between **Authentik** (SSO/IdP) and **389 Directory Server** (LDAP), manages passwords across the ecosystem, provides **role-based access control (RBAC)** for all consuming apps (Spectres Pantheon, Groove Payroll, Thoth ESU Gateway), and exposes a unified management UI.
+Ogun Bridge is a centralized identity management and authorization hub for the Spectres Tailnet. It synchronizes users and groups between **Authentik** (SSO/IdP) and **389 Directory Server** (LDAP), manages passwords across the ecosystem, provides **role-based access control (RBAC)** for all consuming apps (Pantheon Hub, Groove Payroll, Thoth ESU Gateway), and exposes a unified management UI.
 
 **Deployment:** nexus — frontend `:3331`, backend `:3333`
 
@@ -40,7 +40,7 @@ Ogun Bridge is a centralized identity management and authorization hub for the S
 └──────────┘ └──────────┘ └──────────┘
 
 Consuming Apps (call POST /api/authorize):
-  • Spectres Pantheon (port 8764)
+  • Pantheon Hub (port 8764)
   • Groove Payroll (port 8888)
   • Thoth ESU Gateway (port 3010)
 ```

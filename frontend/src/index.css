@@ -14,10 +14,10 @@
     --text-primary: 0 0% 7%;
     --text-secondary: 0 0% 40%;
     --text-tertiary: 0 0% 67%;
-    --accent: 336 83% 42%;
-    --accent-hover: 336 78% 48%;
-    --accent-tint: 336 52% 95%;
-    --accent-tint-border: 336 70% 85%;
+    --accent: 32 95% 44%;
+    --accent-hover: 26 90% 37%;
+    --accent-tint: 38 92% 95%;
+    --accent-tint-border: 38 92% 50% / 0.2;
     --success-bg: 89 47% 91%;
     --success-text: 89 73% 25%;
     --danger-bg: 0 60% 95%;
@@ -34,7 +34,7 @@
     --foreground: 0 0% 7%;
     --card: 0 0% 100%;
     --card-foreground: 0 0% 7%;
-    --primary: 336 83% 42%;
+    --primary: 32 95% 44%;
     --primary-foreground: 0 0% 100%;
     --secondary: 240 7% 95%;
     --secondary-foreground: 0 0% 40%;
@@ -44,7 +44,7 @@
     --destructive: 0 56% 41%;
     --destructive-foreground: 0 0% 100%;
     --input: 240 5% 91%;
-    --ring: 336 83% 42%;
+    --ring: 38 92% 50%;
   }
 
   .dark {
@@ -58,24 +58,24 @@
     --text-primary: 240 8% 95%;
     --text-secondary: 0 0% 53%;
     --text-tertiary: 0 0% 27%;
-    --accent: 336 83% 42%;
-    --accent-hover: 339 100% 63%;
-    --accent-tint: 336 62% 10%;
-    --accent-tint-border: 336 83% 42% / 0.25;
+    --accent: 38 92% 50%;
+    --accent-hover: 43 96% 56%;
+    --accent-tint: 38 70% 10%;
+    --accent-tint-border: 38 92% 50% / 0.25;
     --success-bg: 90 68% 7%;
     --success-text: 90 50% 51%;
     --danger-bg: 0 60% 8%;
     --danger-text: 0 72% 76%;
-    --inverse-bg: 336 83% 42% / 0.12;
-    --inverse-text: 339 100% 80%;
-    --inverse-muted: 339 100% 70% / 0.4;
+    --inverse-bg: 38 92% 50% / 0.12;
+    --inverse-text: 43 96% 72%;
+    --inverse-muted: 43 96% 60% / 0.4;
 
     /* Backward compatibility with shadcn/ui classes */
     --background: 240 3% 6%;
     --foreground: 240 8% 95%;
     --card: 240 7% 10%;
     --card-foreground: 240 8% 95%;
-    --primary: 336 83% 42%;
+    --primary: 38 92% 50%;
     --primary-foreground: 0 0% 100%;
     --secondary: 240 8% 7%;
     --secondary-foreground: 0 0% 53%;
@@ -85,7 +85,7 @@
     --destructive: 0 72% 76%;
     --destructive-foreground: 0 0% 100%;
     --input: 240 2% 17%;
-    --ring: 336 83% 42%;
+    --ring: 38 92% 50%;
   }
 
   * {

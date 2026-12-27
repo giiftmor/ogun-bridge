@@ -95,7 +95,7 @@ async function callRoute(method, path, reqOverrides) {
 describe('GET /apps', () => {
   it('returns app list from DB', async () => {
     const fakeApps = [
-      { id: 1, name: 'spectres-pantheon', slug: 'spectres-pantheon', is_active: true },
+      { id: 1, name: 'pantheon-hub', slug: 'spectres-pantheon', is_active: true },
       { id: 2, name: 'thoth-esu-gateway', slug: 'thoth-esu-gateway', is_active: true },
     ]
     mockPoolQuery.mockResolvedValue({ rows: fakeApps })

@@ -52,7 +52,7 @@ docker compose ps                 # Status
 | 389 DS (LDAP) | `nexus:389` | User/group directory |
 | PostgreSQL | External (env var) | Persistence |
 | Thoth ESU Gateway | `nexus:3010` | SMTP for emails |
-| Spectres Pantheon | `nexus:8764` | Consumer of `/api/authorize` |
+| Pantheon Hub | `nexus:8764` | Consumer of `/api/authorize` |
 | Groove Payroll | `nexus:8888` | Consumer of `/api/authorize` |
 
 ---
@@ -74,7 +74,7 @@ Browser → nexus:3331 (React)
 
 - **NEVER run `npm run dev` directly on host** — use `docker compose up`
 - The backend has two startup modes: **Full** (all features + sync) and **Limited** (god-mode setup only)
-- Ogun Bridge is the central authorizer for Spectres Pantheon, Groove Payroll, and Thoth ESU Gateway
+- Ogun Bridge is the central authorizer for Pantheon Hub, Groove Payroll, and Thoth ESU Gateway
 - All session auth is via HTTP-only cookies, not localStorage
 - Version control features are degraded — we only compare users/groups across providers
 - Mailserver integration docs have been removed — Ogun Bridge sends email via Thoth ESU Gateway SMTP
