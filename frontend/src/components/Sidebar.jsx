@@ -128,8 +128,8 @@ function SidebarHeader({ collapsed }) {
         'flex items-center gap-3',
         collapsed && 'justify-center',
       )}>
-        <div className="w-7 h-7 rounded-sm bg-accent flex items-center justify-center shrink-0">
-          <Network className="w-4 h-4 text-white" aria-hidden="true" />
+        <div className="w-7 h-7 rounded-sm flex items-center justify-center shrink-0">
+          <img src="/brand/ogun-bridge-mark.svg" alt="" className="w-7 h-7" aria-hidden="true" />
         </div>
         {!collapsed && (
           <div className="flex flex-col">
